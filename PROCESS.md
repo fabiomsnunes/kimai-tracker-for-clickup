@@ -237,3 +237,61 @@ For the extension, these are the critical API interactions:
 **Auth:** `Authorization: Bearer <api-token>` header on all requests. HTTPS required.
 **DateTime format (input):** `YYYY-MM-DDThh:mm:ss` (no timezone — Kimai uses user's configured timezone).
 **Pagination:** `?page=N&size=M` (max 500). Response headers: `X-Total-Count`, `X-Total-Pages`.
+
+---
+
+## 2026-02-15 — Initial Implementation
+
+### What Was Built
+
+Implemented the complete foundational browser extension structure:
+
+#### Core Library Layer (`src/lib/`)
+- **`api/types.ts`** — Full type definitions for all Kimai API entities (Customer, Project, Activity, TimesheetEntry, Tag) plus request/response wrappers (`ApiResult<T>`), query parameter types, and pagination metadata.
+- **`api/client.ts`** — Typed API client with functions for all key endpoints (ping, getCustomers, getProjects, getActivities, findTags, getActiveTimesheets, getRecentTimesheets, startTimesheet, stopTimesheet, restartTimesheet). Reads credentials from WXT storage. Includes timeout handling (15s), error wrapping, and `[kimai-bp:api]` log prefixes.
+- **`messages.ts`** — Typed message protocol for background <-> content/popup communication. Defines discriminated union `BackgroundMessage` with all message types, response type map `MessageResponseMap`, and a `sendMessage()` helper with full type inference.
+- **`storage/index.ts`** — WXT storage definitions using `@wxt-dev/storage` for: user settings (sync: kimaiBaseUrl, kimaiApiToken), cached data (local: customers, projects, activities, activeTimesheet), and UI preferences (sync: widgetVisible).
+- **`context/index.ts`** — Placeholder for page context analysis (extracting keywords, suggested descriptions from page meta tags).
+
+#### Lit Web Components (`src/components/`)
+- **`kimai-timer.ts`** — Timer display with live-ticking elapsed time, start/stop buttons, storage-watched active timesheet state, and error display.
+- **`kimai-task-picker.ts`** — Cascading customer > project > activity dropdown selectors. Fetches data via messages to background. Dispatches `task-selected` custom events.
+- **`kimai-tag-input.ts`** — Tag autocomplete input with debounced search, keyboard navigation (Enter to add, Backspace to remove, Escape to close), and `tags-changed` custom events.
+- **`kimai-widget.ts`** — Main floating overlay combining timer, task picker, description textarea, and tag input. Collapsible panel with dark header bar.
+- **`kimai-popup.ts`** — Extension popup UI with connection status indicator, same timer/picker/tag controls, and link to settings.
+- **`kimai-options.ts`** — Settings page with Kimai URL and API token inputs, save button, and test connection button.
+
+#### WXT Entrypoints (`src/entrypoints/`)
+- **`background.ts`** — Service worker handling all message types via exhaustive switch, managing active timesheet state, and polling for timer updates via `browser.alarms` (every 60s).
+- **`content.ts`** — Content script using `createShadowRootUi()` to inject `<kimai-widget>` into all pages with full style isolation.
+- **`popup/`** — Extension popup HTML + entry point loading `<kimai-popup>`.
+- **`options/`** — Options page HTML + entry point loading `<kimai-options>`.
+
+#### Testing
+- **22 unit tests** across 2 test files:
+  - `tests/unit/api/client.test.ts` — 15 tests covering all API client methods, error handling, configuration validation, query parameter construction.
+  - `tests/unit/storage/storage.test.ts` — 7 tests verifying storage item definitions and defaults.
+
+### Implementation Decisions
+
+1. **`BackgroundMessage` as discriminated union** — The `type` field acts as the discriminator, enabling exhaustive switch matching in the background handler. TypeScript enforces that every message type is handled.
+
+2. **Storage-watched timer state** — `activeTimesheet` storage item is watched by UI components via `activeTimesheet.watch()`, so timer state propagates automatically across all contexts (background, content, popup) without explicit message passing for state sync.
+
+3. **Message sender type cast** — WXT's `browser.runtime.onMessage.addListener` uses `any` for the message parameter. We cast to `BackgroundMessage` inside the handler rather than fighting the WXT/webextension-polyfill type signature. This is a pragmatic choice — the alternative would require module augmentation of the WXT browser types.
+
+4. **SVG icons** — Used simple SVG icons (dark background with green "K" letter) instead of PNGs. WXT serves these directly in the build output.
+
+5. **`alarms` permission** — Added for the periodic active timer check in the background service worker. This avoids `setInterval` which is unreliable in MV3 service workers that may be suspended.
+
+6. **ESLint v9 pinned** — ESLint 10 has unmet peer dependency issues with `@typescript-eslint` packages (which only support `^8.57.0 || ^9.0.0`). Pinned to v9 for compatibility.
+
+### Verification
+
+All checks pass:
+- `pnpm typecheck` — 0 errors (TypeScript strict mode)
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test` — 22/22 tests pass
+- `pnpm build` — Chrome MV3 build succeeds (128 KB total)
+- `pnpm build:firefox` — Firefox MV2 build succeeds (128 KB total)

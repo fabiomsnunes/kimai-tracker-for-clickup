@@ -1,0 +1,154 @@
+/**
+ * Kimai REST API type definitions.
+ *
+ * These types map to the Kimai API v1 response shapes.
+ * See: https://www.kimai.org/documentation/rest-api.html
+ */
+
+// ---------------------------------------------------------------------------
+// Generic result wrapper — used for all API calls crossing context boundaries
+// ---------------------------------------------------------------------------
+
+export interface ApiResult<T> {
+  data?: T;
+  error?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Ping / Version
+// ---------------------------------------------------------------------------
+
+export interface PingResponse {
+  message: string;
+}
+
+export interface VersionResponse {
+  version: string;
+  versionId: number;
+  candidate: string | null;
+  semver: string;
+  name: string;
+  copyright: string;
+}
+
+// ---------------------------------------------------------------------------
+// Customer
+// ---------------------------------------------------------------------------
+
+export interface Customer {
+  id: number;
+  name: string;
+  number: string | null;
+  comment: string | null;
+  visible: boolean;
+  company: string | null;
+  color: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Project
+// ---------------------------------------------------------------------------
+
+export interface Project {
+  id: number;
+  name: string;
+  customer: number;
+  comment: string | null;
+  visible: boolean;
+  globalActivities: boolean;
+  color: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Activity
+// ---------------------------------------------------------------------------
+
+export interface Activity {
+  id: number;
+  name: string;
+  project: number | null;
+  comment: string | null;
+  visible: boolean;
+  color: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Tag
+// ---------------------------------------------------------------------------
+
+export type Tag = string;
+
+// ---------------------------------------------------------------------------
+// Timesheet
+// ---------------------------------------------------------------------------
+
+export interface TimesheetEntry {
+  id: number;
+  begin: string;
+  end: string | null;
+  duration: number | null;
+  description: string | null;
+  project: number;
+  activity: number;
+  tags: Tag[];
+  user: number;
+  exported: boolean;
+  billable: boolean;
+}
+
+export interface TimesheetCreateRequest {
+  begin: string;
+  project: number;
+  activity: number;
+  description?: string;
+  tags?: string[];
+}
+
+// ---------------------------------------------------------------------------
+// Pagination metadata (from response headers)
+// ---------------------------------------------------------------------------
+
+export interface PaginationMeta {
+  totalCount: number;
+  totalPages: number;
+  currentPage: number;
+  pageSize: number;
+}
+
+// ---------------------------------------------------------------------------
+// API query parameters
+// ---------------------------------------------------------------------------
+
+export interface CustomerQuery {
+  visible?: '1' | '2' | '3';
+  term?: string;
+  page?: number;
+  size?: number;
+}
+
+export interface ProjectQuery {
+  customer?: number;
+  visible?: '1' | '2' | '3';
+  term?: string;
+  page?: number;
+  size?: number;
+}
+
+export interface ActivityQuery {
+  project?: number;
+  visible?: '1' | '2' | '3';
+  term?: string;
+  page?: number;
+  size?: number;
+}
+
+export interface TagQuery {
+  name?: string;
+}
+
+export interface TimesheetQuery {
+  page?: number;
+  size?: number;
+  active?: '1';
+  user?: 'all';
+}

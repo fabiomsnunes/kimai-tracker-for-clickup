@@ -1,0 +1,166 @@
+/**
+ * Typed Kimai API client.
+ *
+ * This module is ONLY imported in the background service worker.
+ * Content scripts and popup communicate with the background via messages.
+ */
+
+import { kimaiBaseUrl, kimaiApiToken } from '~/lib/storage';
+
+import type {
+  ApiResult,
+  PingResponse,
+  VersionResponse,
+  Customer,
+  CustomerQuery,
+  Project,
+  ProjectQuery,
+  Activity,
+  ActivityQuery,
+  Tag,
+  TagQuery,
+  TimesheetEntry,
+  TimesheetCreateRequest,
+} from './types';
+
+const LOG_PREFIX = '[kimai-bp:api]';
+const API_TIMEOUT_MS = 15_000;
+
+// ---------------------------------------------------------------------------
+// Internal helpers
+// ---------------------------------------------------------------------------
+
+async function getConfig(): Promise<{ baseUrl: string; token: string }> {
+  const baseUrl = await kimaiBaseUrl.getValue();
+  const token = await kimaiApiToken.getValue();
+
+  if (!baseUrl || !token) {
+    throw new Error('Kimai URL or API token not configured');
+  }
+
+  return {
+    baseUrl: baseUrl.replace(/\/+$/, ''),
+    token,
+  };
+}
+
+function buildUrl(
+  baseUrl: string,
+  path: string,
+  params?: Record<string, string | number | undefined>,
+): string {
+  const url = new URL(`${baseUrl}/api${path}`);
+  if (params) {
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined) {
+        url.searchParams.set(key, String(value));
+      }
+    }
+  }
+  return url.toString();
+}
+
+async function request<T>(
+  method: string,
+  path: string,
+  params?: Record<string, string | number | undefined>,
+  body?: unknown,
+): Promise<ApiResult<T>> {
+  try {
+    const { baseUrl, token } = await getConfig();
+    const url = buildUrl(baseUrl, path, params);
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+
+    const response = await fetch(url, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: controller.signal,
+    });
+
+    clearTimeout(timeout);
+
+    if (!response.ok) {
+      const text = await response.text().catch(() => 'Unknown error');
+      console.error(`${LOG_PREFIX} ${method} ${path} failed (${response.status}):`, text);
+      return { error: `API error ${response.status}: ${text}` };
+    }
+
+    const data = (await response.json()) as T;
+    return { data };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Unknown error';
+    console.error(`${LOG_PREFIX} ${method} ${path} exception:`, message);
+    return { error: message };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Public API
+// ---------------------------------------------------------------------------
+
+/** Health check — returns { message: "pong" } */
+export async function ping(): Promise<ApiResult<PingResponse>> {
+  return request<PingResponse>('GET', '/ping');
+}
+
+/** Version info — validates compatibility */
+export async function getVersion(): Promise<ApiResult<VersionResponse>> {
+  return request<VersionResponse>('GET', '/version');
+}
+
+/** List customers */
+export async function getCustomers(query?: CustomerQuery): Promise<ApiResult<Customer[]>> {
+  return request<Customer[]>('GET', '/customers', query as Record<string, string | number>);
+}
+
+/** List projects, optionally filtered by customer */
+export async function getProjects(query?: ProjectQuery): Promise<ApiResult<Project[]>> {
+  return request<Project[]>('GET', '/projects', query as Record<string, string | number>);
+}
+
+/** List activities, optionally filtered by project */
+export async function getActivities(query?: ActivityQuery): Promise<ApiResult<Activity[]>> {
+  return request<Activity[]>('GET', '/activities', query as Record<string, string | number>);
+}
+
+/** Search tags by name prefix */
+export async function findTags(query?: TagQuery): Promise<ApiResult<Tag[]>> {
+  return request<Tag[]>('GET', '/tags/find', query as Record<string, string>);
+}
+
+/** Get currently active timesheets (running timers) */
+export async function getActiveTimesheets(): Promise<ApiResult<TimesheetEntry[]>> {
+  return request<TimesheetEntry[]>('GET', '/timesheets/active');
+}
+
+/** Get recent timesheet entries */
+export async function getRecentTimesheets(
+  page = 1,
+  size = 10,
+): Promise<ApiResult<TimesheetEntry[]>> {
+  return request<TimesheetEntry[]>('GET', '/timesheets/recent', { page, size });
+}
+
+/** Start a new timer (omit `end` to create a running entry) */
+export async function startTimesheet(
+  data: TimesheetCreateRequest,
+): Promise<ApiResult<TimesheetEntry>> {
+  return request<TimesheetEntry>('POST', '/timesheets', undefined, data);
+}
+
+/** Stop a running timer */
+export async function stopTimesheet(id: number): Promise<ApiResult<TimesheetEntry>> {
+  return request<TimesheetEntry>('PATCH', `/timesheets/${id}/stop`);
+}
+
+/** Restart a previous timer */
+export async function restartTimesheet(id: number): Promise<ApiResult<TimesheetEntry>> {
+  return request<TimesheetEntry>('PATCH', `/timesheets/${id}/restart`, { copy: 'all' });
+}
