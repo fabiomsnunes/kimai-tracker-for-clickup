@@ -17,16 +17,16 @@ domains:
 selectors:
   # Detail view — single issue page (work item / new UI)
   - context: detail
-    isSupported: ''
-    issueId: ''
-    issueTitle: ''
-    itemContainer: ''
-    widgetAnchor: ''
+    isSupported: 'body.node-type-project-issue'
+    issueId: 'form#search-block-form[action]'
+    issueTitle: '#page-title'
+    itemContainer: 'body.node-type-project-issue'
+    widgetAnchor: '#page-title'
 
   # List view — issue board / list (classic issuable UI)
   - context: list
-    isSupported: ''
-    issueId: ''
-    issueTitle: ''
-    itemContainer: ''
-    widgetAnchor: ''
+    isSupported: 'body.page-project-issues'
+    issueId: '.views-field-title a[href]'
+    issueTitle: '.views-field-title'
+    itemContainer: 'table.views-table tbody tr'
+    widgetAnchor: '.views-field-field-issue-status'
