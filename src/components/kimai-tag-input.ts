@@ -117,8 +117,10 @@ export class KimaiTagInput extends LitElement {
     const result = await sendMessage({ type: 'FindTags', name: term });
 
     if (result.data) {
-      // Filter out already selected tags
-      this._suggestions = result.data.filter((t) => !this._tags.includes(t));
+      // API returns Tag objects — extract names and filter out already selected tags
+      this._suggestions = result.data
+        .map((t) => t.name)
+        .filter((name) => !this._tags.includes(name));
       this._showSuggestions = this._suggestions.length > 0;
     }
   }

@@ -318,7 +318,11 @@ describe('Kimai API Client', () => {
 
   describe('findTags', () => {
     it('should call GET /api/tags/find with name param', async () => {
-      fetchSpy.mockResolvedValue(mockResponse(['frontend', 'feature']));
+      const tagObjects = [
+        { id: 1, name: 'frontend', visible: true, color: null },
+        { id: 2, name: 'feature', visible: true, color: null },
+      ];
+      fetchSpy.mockResolvedValue(mockResponse(tagObjects));
 
       const result = await client.findTags({ name: 'fe' });
 
@@ -326,7 +330,7 @@ describe('Kimai API Client', () => {
       const parsed = new URL(url);
       expect(parsed.pathname).toBe('/api/tags/find');
       expect(parsed.searchParams.get('name')).toBe('fe');
-      expect(result.data).toEqual(['frontend', 'feature']);
+      expect(result.data).toEqual(tagObjects);
     });
   });
 });

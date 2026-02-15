@@ -76,7 +76,12 @@ export interface Activity {
 // Tag
 // ---------------------------------------------------------------------------
 
-export type Tag = string;
+export interface Tag {
+  id: number;
+  name: string;
+  visible: boolean;
+  color: string | null;
+}
 
 // ---------------------------------------------------------------------------
 // Timesheet
@@ -90,7 +95,7 @@ export interface TimesheetEntry {
   description: string | null;
   project: number;
   activity: number;
-  tags: Tag[];
+  tags: string[];
   user: number;
   exported: boolean;
   billable: boolean;

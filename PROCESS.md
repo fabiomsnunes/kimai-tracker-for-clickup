@@ -9,6 +9,7 @@ This document records every decision, iteration, and dead end encountered during
 ### Project Goal
 
 Build a cross-browser extension (Chrome + Firefox) that:
+
 - Connects to a Kimai instance via its REST API
 - Injects widgets into the current browser tab's page
 - Lets the user start/stop time-tracking tasks
@@ -20,12 +21,12 @@ Build a cross-browser extension (Chrome + Firefox) that:
 
 #### Candidates Evaluated
 
-| Framework | MV3 | Firefox | TS | Content Script UI | Bundler | Maintained |
-|---|---|---|---|---|---|---|
-| **WXT** | Full | Full | First-class | Shadow Root, Integrated, IFrame | Vite | **Actively** |
-| Plasmo | Full | Full | First-class | CSUI (Shadow DOM) | Parcel | Maintenance mode |
-| Manual (webextension-polyfill + Vite) | Full | Full | Via @types | Manual | BYO | Stable |
-| CRXJS | Partial | Partial | First-class | None | Vite | **Unmaintained** |
+| Framework                             | MV3     | Firefox | TS          | Content Script UI               | Bundler | Maintained       |
+| ------------------------------------- | ------- | ------- | ----------- | ------------------------------- | ------- | ---------------- |
+| **WXT**                               | Full    | Full    | First-class | Shadow Root, Integrated, IFrame | Vite    | **Actively**     |
+| Plasmo                                | Full    | Full    | First-class | CSUI (Shadow DOM)               | Parcel  | Maintenance mode |
+| Manual (webextension-polyfill + Vite) | Full    | Full    | Via @types  | Manual                          | BYO     | Stable           |
+| CRXJS                                 | Partial | Partial | First-class | None                            | Vite    | **Unmaintained** |
 
 #### Why WXT
 
@@ -40,6 +41,7 @@ Build a cross-browser extension (Chrome + Firefox) that:
 #### Why Not Plasmo
 
 Plasmo's CSUI "export a component" pattern is elegant and has lower learning curve. However:
+
 - **Maintenance risk** — appears to be in maintenance mode as of 2025. Little active development or maintainer activity. For a long-lived project, this is disqualifying.
 - **Parcel bundler** — not Vite; limits ecosystem compatibility and plugin options.
 - **HMR is React-only** — no hot reload for Lit/Svelte/Solid/Vue.
@@ -66,13 +68,13 @@ If Plasmo were actively maintained, it would be a close second.
 
 #### Candidates Evaluated
 
-| Framework | Bundle | Shadow DOM | Reactivity | DX |
-|---|---|---|---|---|
-| **Lit** | ~5 KB | **Native/default** | Property-based | Tagged templates |
-| SolidJS | ~7 KB | Manual (~20 LOC wrapper) | Fine-grained signals | JSX |
-| Preact | ~5 KB | Manual | VDOM + optional signals | JSX (React-like) |
-| Svelte 5 | ~20 KB | Compiler option | Runes | SFCs |
-| Vanilla WC | 0 KB | Native | Manual | Verbose |
+| Framework  | Bundle | Shadow DOM               | Reactivity              | DX               |
+| ---------- | ------ | ------------------------ | ----------------------- | ---------------- |
+| **Lit**    | ~5 KB  | **Native/default**       | Property-based          | Tagged templates |
+| SolidJS    | ~7 KB  | Manual (~20 LOC wrapper) | Fine-grained signals    | JSX              |
+| Preact     | ~5 KB  | Manual                   | VDOM + optional signals | JSX (React-like) |
+| Svelte 5   | ~20 KB | Compiler option          | Runes                   | SFCs             |
+| Vanilla WC | 0 KB   | Native                   | Manual                  | Verbose          |
 
 #### Why Lit
 
@@ -87,11 +89,13 @@ If Plasmo were actively maintained, it would be a close second.
 #### Why Not SolidJS
 
 SolidJS was the strongest runner-up:
+
 - Fine-grained signals (`createSignal`, `createEffect`) are ideal for a ticking timer — only the text node updates, not the whole component tree.
 - JSX is more ergonomic than tagged templates for complex form UIs (dropdowns, autocomplete with filtering).
 - ~7 KB is still very small.
 
 However:
+
 - Shadow DOM is not a first-class concept. You must manually create a shadow root, call `render()` into it, and inject `<style>` tags. The `solid-element` package exists but is less mature.
 - The manual wiring adds ~20 lines of boilerplate per widget and ongoing maintenance burden for something Lit handles automatically.
 - For a focused widget set (timer + dropdowns + inputs), the DX tradeoff of tagged templates vs JSX is acceptable.
@@ -125,6 +129,7 @@ However:
 **Chosen: Lit for content scripts, popup, and options pages.**
 
 Using one framework across the entire extension simplifies:
+
 - Build configuration (one set of Vite/WXT plugins)
 - Developer onboarding (one API to learn)
 - Component reuse (shared design system components)
@@ -163,6 +168,7 @@ Since popup/options pages don't have the same bundle-size constraints as content
 **Chosen: TypeScript with strict mode**
 
 Non-negotiable for a project of this complexity:
+
 - Kimai API responses are complex nested objects — types prevent runtime errors.
 - Browser extension APIs have nuanced type signatures (message passing, storage).
 - Lit has excellent TypeScript support with typed decorators.
@@ -220,19 +226,19 @@ kimai-bp/
 
 For the extension, these are the critical API interactions:
 
-| Action | Method | Endpoint | Notes |
-|---|---|---|---|
-| Health check | `GET` | `/api/ping` | Returns `{"message": "pong"}` |
-| Version info | `GET` | `/api/version` | Validate compatibility |
-| List customers | `GET` | `/api/customers` | `?visible=1&term=search` |
-| List projects | `GET` | `/api/projects` | `?customer={id}&visible=1` |
-| List activities | `GET` | `/api/activities` | `?project={id}&visible=1` |
-| List tags | `GET` | `/api/tags/find` | `?name=prefix` for autocomplete |
-| Active timesheets | `GET` | `/api/timesheets/active` | Currently running timers |
-| Recent activities | `GET` | `/api/timesheets/recent` | Quick-restart candidates |
-| Start timer | `POST` | `/api/timesheets` | Omit `end` field to start running |
-| Stop timer | `PATCH` | `/api/timesheets/{id}/stop` | Stops the running timer |
-| Restart timer | `PATCH` | `/api/timesheets/{id}/restart` | `?copy=all` to copy metadata |
+| Action            | Method  | Endpoint                       | Notes                             |
+| ----------------- | ------- | ------------------------------ | --------------------------------- |
+| Health check      | `GET`   | `/api/ping`                    | Returns `{"message": "pong"}`     |
+| Version info      | `GET`   | `/api/version`                 | Validate compatibility            |
+| List customers    | `GET`   | `/api/customers`               | `?visible=1&term=search`          |
+| List projects     | `GET`   | `/api/projects`                | `?customer={id}&visible=1`        |
+| List activities   | `GET`   | `/api/activities`              | `?project={id}&visible=1`         |
+| List tags         | `GET`   | `/api/tags/find`               | `?name=prefix` for autocomplete   |
+| Active timesheets | `GET`   | `/api/timesheets/active`       | Currently running timers          |
+| Recent activities | `GET`   | `/api/timesheets/recent`       | Quick-restart candidates          |
+| Start timer       | `POST`  | `/api/timesheets`              | Omit `end` field to start running |
+| Stop timer        | `PATCH` | `/api/timesheets/{id}/stop`    | Stops the running timer           |
+| Restart timer     | `PATCH` | `/api/timesheets/{id}/restart` | `?copy=all` to copy metadata      |
 
 **Auth:** `Authorization: Bearer <api-token>` header on all requests. HTTPS required.
 **DateTime format (input):** `YYYY-MM-DDThh:mm:ss` (no timezone — Kimai uses user's configured timezone).
@@ -247,6 +253,7 @@ For the extension, these are the critical API interactions:
 Implemented the complete foundational browser extension structure:
 
 #### Core Library Layer (`src/lib/`)
+
 - **`api/types.ts`** — Full type definitions for all Kimai API entities (Customer, Project, Activity, TimesheetEntry, Tag) plus request/response wrappers (`ApiResult<T>`), query parameter types, and pagination metadata.
 - **`api/client.ts`** — Typed API client with functions for all key endpoints (ping, getCustomers, getProjects, getActivities, findTags, getActiveTimesheets, getRecentTimesheets, startTimesheet, stopTimesheet, restartTimesheet). Reads credentials from WXT storage. Includes timeout handling (15s), error wrapping, and `[kimai-bp:api]` log prefixes.
 - **`messages.ts`** — Typed message protocol for background <-> content/popup communication. Defines discriminated union `BackgroundMessage` with all message types, response type map `MessageResponseMap`, and a `sendMessage()` helper with full type inference.
@@ -254,6 +261,7 @@ Implemented the complete foundational browser extension structure:
 - **`context/index.ts`** — Placeholder for page context analysis (extracting keywords, suggested descriptions from page meta tags).
 
 #### Lit Web Components (`src/components/`)
+
 - **`kimai-timer.ts`** — Timer display with live-ticking elapsed time, start/stop buttons, storage-watched active timesheet state, and error display.
 - **`kimai-task-picker.ts`** — Cascading customer > project > activity dropdown selectors. Fetches data via messages to background. Dispatches `task-selected` custom events.
 - **`kimai-tag-input.ts`** — Tag autocomplete input with debounced search, keyboard navigation (Enter to add, Backspace to remove, Escape to close), and `tags-changed` custom events.
@@ -262,12 +270,14 @@ Implemented the complete foundational browser extension structure:
 - **`kimai-options.ts`** — Settings page with Kimai URL and API token inputs, save button, and test connection button.
 
 #### WXT Entrypoints (`src/entrypoints/`)
+
 - **`background.ts`** — Service worker handling all message types via exhaustive switch, managing active timesheet state, and polling for timer updates via `browser.alarms` (every 60s).
 - **`content.ts`** — Content script using `createShadowRootUi()` to inject `<kimai-widget>` into all pages with full style isolation.
 - **`popup/`** — Extension popup HTML + entry point loading `<kimai-popup>`.
 - **`options/`** — Options page HTML + entry point loading `<kimai-options>`.
 
 #### Testing
+
 - **22 unit tests** across 2 test files:
   - `tests/unit/api/client.test.ts` — 15 tests covering all API client methods, error handling, configuration validation, query parameter construction.
   - `tests/unit/storage/storage.test.ts` — 7 tests verifying storage item definitions and defaults.
@@ -289,6 +299,7 @@ Implemented the complete foundational browser extension structure:
 ### Verification
 
 All checks pass:
+
 - `pnpm typecheck` — 0 errors (TypeScript strict mode)
 - `pnpm lint` — 0 warnings/errors
 - `pnpm format:check` — All files formatted
@@ -354,3 +365,65 @@ pnpm build:firefox          # Builds to .output/firefox-mv3/, copies to ~/kimai-
 1. Open `about:debugging#/runtime/this-firefox`
 2. Load Temporary Add-on from `~/kimai-bp-ext/manifest.json`
 3. After code changes: `pnpm build:firefox` then click "Reload" in about:debugging
+
+---
+
+## 2026-02-15 — Fix: Tags Dropdown Shows `[object]` Instead of Names (#1)
+
+### Problem
+
+The tags autocomplete dropdown in the popup (and content script widget) displayed `[object]` instead of tag names when suggestions were returned from the Kimai API.
+
+### Root Cause
+
+The Kimai REST API has two tag endpoints:
+
+1. **`GET /api/tags`** (deprecated) — returns tags as a **plain string array** (`["frontend", "feature"]`)
+2. **`GET /api/tags/find`** — returns tags as **Tag entity objects** (`[{id: 1, name: "frontend", visible: true, color: null}, ...]`)
+
+The extension was calling `/api/tags/find` (the correct, non-deprecated endpoint), but the `Tag` type was defined as a simple string alias (`type Tag = string`). The code treated the API response as `string[]`, but the actual response was an array of objects. When these objects were rendered in Lit templates via `${s}`, JavaScript coerced them to `[object Object]`, displayed as `[object]` in the UI.
+
+### Investigation
+
+Confirmed by reading the Kimai source code:
+
+- `TagController.php` — `findTags()` method calls `findAllTags()` (returns entity objects), not `findAllTagNames()` (returns strings)
+- `Tag.php` entity — serialized fields: `id` (integer), `name` (string), `visible` (boolean), `color` (string, via ColorTrait)
+- `Timesheet.php` entity — uses `getTagsAsArray()` virtual property which maps tags to `array<string>` via `$tag->getName()`, so timesheet entries correctly return tags as plain strings
+
+### Fix (3 files changed)
+
+1. **`src/lib/api/types.ts`** — Changed `Tag` from `type Tag = string` to a proper interface matching the API response:
+
+   ```typescript
+   export interface Tag {
+     id: number;
+     name: string;
+     visible: boolean;
+     color: string | null;
+   }
+   ```
+
+   Also updated `TimesheetEntry.tags` from `Tag[]` to `string[]` since timesheet responses serialize tags as plain strings (via Kimai's `getTagsAsArray()` virtual property).
+
+2. **`src/components/kimai-tag-input.ts`** — Updated `_fetchSuggestions()` to extract `.name` from Tag objects:
+
+   ```typescript
+   this._suggestions = result.data.map((t) => t.name).filter((name) => !this._tags.includes(name));
+   ```
+
+3. **`tests/unit/api/client.test.ts`** — Updated the `findTags` test to mock Tag objects instead of plain strings, matching the actual API response shape.
+
+### Decision: Use `/api/tags/find` (objects) vs `/api/tags` (strings)
+
+Kept using `/api/tags/find` despite the simpler string response from `/api/tags` because:
+
+- `/api/tags` is explicitly marked as **deprecated** in the Kimai source (`@deprecated` annotation, `x-internal` OpenAPI flag)
+- Tag objects provide useful additional data (`id`, `color`, `visible`) that can be leveraged in the future (e.g., color-coded tag chips)
+- The fix is trivial — just extract `.name` where needed
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm test:unit` — 22/22 tests pass
