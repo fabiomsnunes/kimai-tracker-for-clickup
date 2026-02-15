@@ -1,7 +1,7 @@
 {
   "name": "kimai-bp",
   "description": "Cross-browser extension for Kimai time-tracking",
-  "private": true,
+  "license": "GPL-3.0-or-later",
   "version": "0.1.0",
   "type": "module",
   "scripts": {
@@ -29,7 +29,8 @@
   },
   "pnpm": {
     "onlyBuiltDependencies": [
-      "esbuild"
+      "esbuild",
+      "sharp"
     ]
   },
   "devDependencies": {
@@ -42,6 +43,7 @@
     "eslint-config-prettier": "^10.1.8",
     "jsdom": "^28.1.0",
     "prettier": "^3.8.1",
+    "sharp": "^0.34.5",
     "typescript": "^5.9.3",
     "vitest": "^4.0.18",
     "web-ext": "^9.3.0"

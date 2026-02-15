@@ -1943,3 +1943,122 @@ git push && git push --tags
 - `pnpm build:chrome` — succeeds
 - `pnpm build:firefox` — succeeds
 - `.gitlab-ci.yml` — validated
+
+---
+
+## 2026-02-15 — README.md Creation
+
+### What Was Done
+
+Created `README.md` with comprehensive documentation of the extension:
+
+- Project overview and feature list
+- How-it-works explanation (profile-matched vs fallback modes)
+- Installation from source (Chrome + Firefox)
+- Configuration instructions (Kimai URL, API token, platform profiles)
+- Development commands (dev, build, test, lint)
+- Architecture diagram and key design principles
+- Tech stack summary
+- Platform profile documentation (schema, selector types, multi-version support)
+- Profile development guide (debug mode, color-coded overlays)
+- Release process
+- License
+
+### License Change: Private → GPL-3.0-or-later
+
+Changed the project license from private/proprietary to GPL-3.0-or-later:
+
+- Added standard `LICENSE` file with the full GNU GPL v3 text
+- Updated `package.json`: replaced `"private": true` with `"license": "GPL-3.0-or-later"`
+- Updated `README.md` license section to reference GPL-3.0 with a link to the LICENSE file
+
+### Decision: Content Scope
+
+Included all major features and architectural concepts but kept the README
+focused on usage and contribution. Detailed decision logs and iteration
+history remain in PROCESS.md. The README links to Kimai and WXT
+documentation rather than duplicating their content.
+
+---
+
+## 2026-02-15 — Logo Redesign & Toolbar Icon Fix
+
+### Problem: Toolbar Icon Not Displaying
+
+The extension icon was not visible in the browser toolbar. Two root causes:
+
+1. **SVG format not supported** — Chrome Manifest V3 requires PNG icons for
+   the `icons` and `action.default_icon` manifest fields. All four icon files
+   (`icon-16.svg` through `icon-128.svg`) were SVG. Chrome silently ignores
+   SVG icon references.
+
+2. **WXT auto-discovery expects PNG** — WXT automatically populates the
+   manifest `icons` field by scanning `public/` for files matching
+   `icon-{size}.png`. The `.svg` files were not discovered, so the generated
+   manifest had no icon entries at all.
+
+This affected both Chrome and Firefox and was not related to temporary
+add-on loading.
+
+### Design: New Clock-Based Logo
+
+Replaced the plain "K on dark background" icon with a clock-themed design:
+
+- **Dark slate rounded rectangle** background (`#1e293b`, `rx=20`)
+- **Clock face** — green circle (`#22c55e`, 5px stroke)
+- **12 hour markers** — major ticks at 12/3/6/9 (3px), minor ticks at
+  other positions (2px)
+- **Clock hands** — hour hand pointing to ~10 (5px), minute hand pointing
+  to ~2 (3px), both with round linecaps
+- **Center dot** — green filled circle
+- **"K" branding** — bold green letter in the bottom-right corner (28px)
+
+The clock motif reflects the time-tracking purpose. The "K" identifies it
+as Kimai. The green-on-dark-slate color scheme is consistent with the
+existing extension UI.
+
+### Implementation
+
+1. **Master SVG** — `public/icon-128.svg` redesigned with the clock layout.
+   Uses only `<rect>`, `<circle>`, `<line>`, and `<text>` elements — no
+   external fonts or images.
+
+2. **PNG generation** — Added `scripts/generate-icons.mjs` using the `sharp`
+   library to convert the master SVG to PNG at 16, 32, 48, and 128px.
+   Sharp was added as a devDependency.
+
+3. **Removed per-size SVGs** — Deleted `icon-16.svg`, `icon-32.svg`,
+   `icon-48.svg`. Only the master `icon-128.svg` is kept as the source of
+   truth.
+
+4. **WXT auto-discovery now works** — The generated `manifest.json` correctly
+   contains:
+   ```json
+   "icons": {
+     "16": "icon-16.png",
+     "32": "icon-32.png",
+     "48": "icon-48.png",
+     "128": "icon-128.png"
+   }
+   ```
+
+### Files Changed
+
+| File                         | Change                             |
+| ---------------------------- | ---------------------------------- |
+| `public/icon-128.svg`        | Redesigned with clock motif        |
+| `public/icon-16.png`         | New (generated)                    |
+| `public/icon-32.png`         | New (generated)                    |
+| `public/icon-48.png`         | New (generated)                    |
+| `public/icon-128.png`        | New (generated)                    |
+| `public/icon-16.svg`         | Deleted                            |
+| `public/icon-32.svg`         | Deleted                            |
+| `public/icon-48.svg`         | Deleted                            |
+| `scripts/generate-icons.mjs` | New — SVG-to-PNG conversion script |
+| `package.json`               | Added `sharp` devDependency        |
+
+### Verification
+
+- `pnpm test` — 149/149 tests pass
+- `pnpm build:chrome` — succeeds, manifest contains correct `icons` field
+- `pnpm build:firefox` — succeeds, manifest contains correct `icons` field
