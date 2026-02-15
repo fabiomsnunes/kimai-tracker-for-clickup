@@ -1,0 +1,179 @@
+# AGENTS.md — Kimai Browser Plugin (kimai-bp)
+
+Instructions for AI coding agents operating in this repository.
+
+## Process Documentation
+
+Document every decision, every iteration, every dead end in the file PROCESS.md.
+This is mandatory for all work in this repository — no exceptions.
+
+## Project Overview
+
+Cross-browser extension (Chrome + Firefox) for Kimai time-tracking. Built with WXT + Lit + TypeScript.
+Injects Shadow DOM widgets into web pages for starting/stopping timesheets via the Kimai REST API.
+
+## Tech Stack
+
+- **Extension framework:** WXT (Vite-based, Manifest V3)
+- **UI framework:** Lit (web components with Shadow DOM)
+- **Language:** TypeScript (strict mode)
+- **Package manager:** pnpm
+- **Testing:** Vitest (unit/integration) + Playwright (E2E)
+- **Linting:** ESLint + Prettier
+- **State:** @wxt-dev/storage for cross-context persistence, Lit reactive state for UI
+
+## Build & Dev Commands
+
+```bash
+pnpm install                # Install dependencies
+pnpm dev                    # Dev mode with HMR (opens Chrome by default)
+pnpm dev:firefox            # Dev mode targeting Firefox
+pnpm build                  # Production build (all browsers)
+pnpm build:chrome           # Production build for Chrome only
+pnpm build:firefox          # Production build for Firefox only
+pnpm zip                    # Build + create distributable .zip
+pnpm postinstall            # WXT setup (runs automatically after install)
+```
+
+## Test Commands
+
+```bash
+pnpm test                   # Run all tests
+pnpm test:unit              # Unit tests only (Vitest)
+pnpm test:e2e               # E2E tests only (Playwright)
+pnpm vitest run tests/unit/api/client.test.ts   # Run a single test file
+pnpm vitest run -t "should stop active timer"   # Run tests matching name pattern
+pnpm vitest --watch         # Watch mode for unit tests
+```
+
+## Lint & Format
+
+```bash
+pnpm lint                   # ESLint check
+pnpm lint:fix               # ESLint auto-fix
+pnpm format                 # Prettier format
+pnpm format:check           # Prettier check without writing
+pnpm typecheck              # TypeScript type checking (tsc --noEmit)
+```
+
+## Project Structure
+
+```
+src/
+├── entrypoints/            # WXT entrypoints (auto-discovered)
+│   ├── background.ts       # Service worker — all Kimai API calls go through here
+│   ├── content.ts          # Content script — injects widgets into pages
+│   ├── popup/              # Extension popup (index.html + main.ts)
+│   └── options/            # Settings page (index.html + main.ts)
+├── components/             # Shared Lit web components
+├── lib/
+│   ├── api/                # Typed Kimai API client
+│   ├── storage/            # WXT storage definitions (cross-context state)
+│   └── context/            # Page context analysis for "smart" widgets
+└── assets/                 # Icons, static assets
+tests/
+├── unit/                   # Vitest unit tests (mirror src/ structure)
+├── integration/            # Vitest integration tests
+└── e2e/                    # Playwright browser extension tests
+```
+
+## Code Style
+
+### TypeScript
+
+- **Strict mode is mandatory.** Never use `any`; use `unknown` + type guards instead.
+- Prefer `interface` for object shapes that may be extended; use `type` for unions, intersections, and computed types.
+- All Kimai API responses must have corresponding type definitions in `src/lib/api/types.ts`.
+- Use `as const` for literal objects and enums. Prefer string literal unions over TypeScript `enum`.
+
+### Lit Components
+
+- Every component extends `LitElement` and uses Shadow DOM (the default — never override `createRenderRoot()`).
+- Use decorators: `@customElement`, `@property`, `@state`, `@query`.
+- Define styles with `static styles = css\`...\``; never use inline `<style>` tags or external CSS files in components.
+- Template markup uses `html\`...\`` tagged template literals.
+- Component file exports exactly one component class.
+
+```typescript
+// Example component pattern
+import { LitElement, html, css } from 'lit';
+import { customElement, property, state } from 'lit/decorators.js';
+
+@customElement('kimai-timer')
+export class KimaiTimer extends LitElement {
+  static styles = css`
+    :host { display: block; }
+  `;
+
+  @property({ type: Number }) timesheetId?: number;
+  @state() private _elapsed = 0;
+
+  render() {
+    return html`<span>${this._formatTime(this._elapsed)}</span>`;
+  }
+
+  private _formatTime(seconds: number): string {
+    // ...
+  }
+}
+```
+
+### Naming Conventions
+
+| Entity | Convention | Example |
+|---|---|---|
+| Custom elements | `kimai-` prefix, kebab-case | `kimai-timer`, `kimai-task-picker` |
+| Component classes | PascalCase | `KimaiTimer`, `KimaiTaskPicker` |
+| Component files | kebab-case matching element name | `kimai-timer.ts` |
+| Interfaces/Types | PascalCase, no `I` prefix | `TimesheetEntry`, `ProjectData` |
+| Private properties | Underscore prefix | `_elapsed`, `_handleClick` |
+| Private methods | Underscore prefix | `_formatTime()`, `_fetchData()` |
+| Constants | UPPER_SNAKE_CASE | `MAX_RECENT_ENTRIES`, `API_TIMEOUT_MS` |
+| Storage keys | camelCase | `kimaiBaseUrl`, `activeTimesheet` |
+| Message types | PascalCase action verbs | `StartTimer`, `StopTimer`, `FetchProjects` |
+| Test files | `*.test.ts` alongside or mirroring src/ | `kimai-timer.test.ts` |
+
+### Imports
+
+- Group imports in this order, separated by blank lines:
+  1. Node/browser built-ins
+  2. Third-party packages (`lit`, `wxt`, `@wxt-dev/*`)
+  3. Internal absolute paths (`~/lib/`, `~/components/`)
+  4. Relative imports (`./`, `../`)
+- Use WXT's `~/` path alias for all internal absolute imports.
+- Prefer named exports. Default exports only for WXT entrypoint configs.
+
+### Error Handling
+
+- API calls: wrap in try/catch, return typed result objects `{ data, error }` — never throw across context boundaries (background <-> content script messaging).
+- User-facing errors: display in the widget UI with actionable messages (e.g., "Connection failed. Check your Kimai URL in settings.").
+- Log errors with `console.error` including context: `console.error('[kimai-bp:background] Failed to fetch projects:', error)`.
+- Use a `[kimai-bp:<context>]` prefix for all log messages where context is `background`, `content`, `popup`, or `options`.
+
+### Messaging (Background <-> Content/Popup)
+
+- All cross-context communication uses typed message objects defined in `src/lib/messages.ts`.
+- Background service worker is the single source of truth for API calls and timer state.
+- Content scripts and popup never call the Kimai API directly.
+
+### API Client
+
+- All Kimai API interactions go through `src/lib/api/client.ts`.
+- The client is only imported in `background.ts` — never in content scripts or popup.
+- Every endpoint has a typed request/response pair.
+- Auth token is read from `@wxt-dev/storage` — never hardcoded or passed in messages.
+
+### Testing
+
+- Unit tests go in `tests/unit/`, mirroring the `src/` directory structure.
+- Test Lit components with `@open-wc/testing` utilities.
+- Mock the Kimai API in tests using MSW (Mock Service Worker) or simple fetch mocks.
+- E2E tests use Playwright with the extension loaded via `BrowserContext`.
+- Test file naming: `<source-file>.test.ts` (e.g., `client.test.ts` for `client.ts`).
+- Prefer `describe`/`it` blocks with clear, behavior-focused test names.
+
+### Git
+
+- Conventional commits: `feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`.
+- One logical change per commit.
+- Branch naming: `feat/description`, `fix/description`, `refactor/description`.
