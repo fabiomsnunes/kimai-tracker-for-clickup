@@ -1831,3 +1831,115 @@ This ensures:
 - `pnpm format:check` — All files formatted
 - `pnpm test` — 149/149 tests pass (140 existing + 9 new)
 - `pnpm build` — Chrome MV3 build succeeds (275 kB total)
+
+---
+
+## Iteration 12: CI/CD Pipeline & Automated Publishing
+
+### Goal
+
+Set up a GitLab CI/CD pipeline that automatically lints, tests, and builds
+on every push, and supports automated publishing to Chrome Web Store and
+Firefox AMO on version tags.
+
+### Decision Log
+
+1. **Pipeline trigger strategy**: Tag-based (`v*` semver tags) rather than
+   merge-to-main. Browser extensions should not auto-publish on every
+   commit — store submissions are irreversible and require review.
+
+2. **Manual publish gate**: Publish jobs use `when: manual` so you must
+   click "Play" in the GitLab UI after reviewing the release artifacts.
+   This prevents accidental store submissions.
+
+3. **Version management**: Manual bumps in `package.json` before tagging.
+   Keeps things simple and explicit — no semantic-release magic.
+
+4. **Distribution channels**: Chrome Web Store + Firefox AMO (both stores).
+
+5. **Gecko ID**: Changed from placeholder `kimai-bp@example.com` to
+   `kimai-bp@lakedrops.com`. This must match the ID registered on AMO.
+
+6. **build:firefox cleanup**: Removed the local workaround that copied
+   build output to `~/kimai-bp-ext` (was for Snap Firefox testing, not
+   appropriate for CI or general use).
+
+7. **JUnit test reporting**: Configured Vitest to output JUnit XML so
+   GitLab can display test results in the merge request UI.
+
+### Pipeline Architecture
+
+```
+Stages: lint → test → build → release → publish
+
+┌─────────┐   ┌──────────┐   ┌─────────────┐   ┌─────────────────┐   ┌──────────────────┐
+│  lint    │   │  test    │   │   build     │   │    release     │   │    publish       │
+│─────────│   │──────────│   │─────────────│   │─────────────────│   │──────────────────│
+│ lint    │──▶│ test:unit│──▶│build:chrome │──▶│ package        │──▶│ publish:chrome  │
+│ format  │   │          │   │build:firefox│   │ gitlab-release │   │ publish:firefox  │
+│typecheck│   │          │   │             │   │                │   │  (both manual)   │
+└─────────┘   └──────────┘   └─────────────┘   └─────────────────┘   └──────────────────┘
+  every push    every push     every push         tags only (v*)       tags only, manual
+```
+
+### Required GitLab CI/CD Variables
+
+All stored in Settings > CI/CD > Variables, marked as **masked** and
+**protected** (only available on protected branches/tags):
+
+| Variable            | Purpose                                                     |
+| ------------------- | ----------------------------------------------------------- |
+| `CWS_CLIENT_ID`     | Google OAuth2 client ID for Chrome Web Store API            |
+| `CWS_CLIENT_SECRET` | Google OAuth2 client secret                                 |
+| `CWS_REFRESH_TOKEN` | Google OAuth2 refresh token                                 |
+| `CWS_EXTENSION_ID`  | Chrome Web Store extension ID (assigned after first upload) |
+| `AMO_API_KEY`       | Firefox AMO JWT issuer key                                  |
+| `AMO_API_SECRET`    | Firefox AMO JWT secret                                      |
+
+### One-Time Setup Required
+
+1. **Chrome Web Store**: Register developer account ($5 fee), create
+   extension listing manually for first upload, create Google Cloud
+   project with CWS API enabled, generate OAuth2 credentials.
+
+2. **Firefox AMO**: Register developer account, generate API credentials
+   at addons.mozilla.org/developers/addon/api/key/, confirm the gecko ID
+   matches the registered addon.
+
+### Release Workflow
+
+```bash
+# 1. Bump version in package.json
+#    e.g., "version": "0.1.0" → "version": "0.2.0"
+
+# 2. Commit the version bump
+git add package.json
+git commit -m "chore: bump version to 0.2.0"
+
+# 3. Tag and push
+git tag v0.2.0
+git push && git push --tags
+
+# 4. Pipeline runs: lint → test → build → package → gitlab-release
+#    Review the release artifacts on the GitLab Releases page
+
+# 5. Manually trigger publish:chrome and/or publish:firefox in the pipeline UI
+```
+
+### Files Changed
+
+- `.gitlab-ci.yml` — New file: full pipeline configuration
+- `wxt.config.ts` — Replaced placeholder gecko ID with `kimai-bp@lakedrops.com`
+- `package.json` — Cleaned up `build:firefox` script, added `web-ext` and
+  `chrome-webstore-upload-cli` as devDependencies
+- `vitest.config.ts` — Added JUnit reporter for GitLab test result display
+- `.gitignore` — Added `test-results/`, `web-ext-artifacts/`, `.gitlab-ci-local/`
+
+### Verification
+
+- `pnpm typecheck` — passes
+- `pnpm lint` — passes
+- `pnpm test` — all tests pass, JUnit XML generated
+- `pnpm build:chrome` — succeeds
+- `pnpm build:firefox` — succeeds
+- `.gitlab-ci.yml` — validated

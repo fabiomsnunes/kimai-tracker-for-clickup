@@ -1,0 +1,183 @@
+# GitLab CI/CD pipeline for kimai-bp browser extension
+#
+# Pipeline stages:
+#   lint    — ESLint, Prettier, TypeScript checks (every push/MR)
+#   test    — Vitest unit tests (every push/MR)
+#   build   — WXT builds for Chrome and Firefox (every push/MR)
+#   release — Package zips + create GitLab release (tags only: v*)
+#   publish — Upload to Chrome Web Store + Firefox AMO (tags only, manual)
+#
+# Required CI/CD variables (Settings > CI/CD > Variables, masked + protected):
+#   CWS_CLIENT_ID       — Google OAuth2 client ID
+#   CWS_CLIENT_SECRET   — Google OAuth2 client secret
+#   CWS_REFRESH_TOKEN   — Google OAuth2 refresh token
+#   CWS_EXTENSION_ID    — Chrome Web Store extension ID
+#   AMO_API_KEY          — Firefox AMO JWT issuer
+#   AMO_API_SECRET       — Firefox AMO JWT secret
+
+stages:
+  - lint
+  - test
+  - build
+  - release
+  - publish
+
+default:
+  image: node:22-slim
+  before_script:
+    - corepack enable
+    - corepack prepare pnpm@latest --activate
+    - pnpm config set store-dir ${CI_PROJECT_DIR}/.pnpm-store
+    - pnpm install --frozen-lockfile
+  cache:
+    key: pnpm-${CI_COMMIT_REF_SLUG}
+    paths:
+      - .pnpm-store/
+      - node_modules/
+  timeout: 10m
+
+# ─── LINT STAGE ──────────────────────────────────────────────────────────────
+
+lint:
+  stage: lint
+  script:
+    - pnpm lint
+
+format-check:
+  stage: lint
+  script:
+    - pnpm format:check
+
+typecheck:
+  stage: lint
+  script:
+    - pnpm typecheck
+
+# ─── TEST STAGE ──────────────────────────────────────────────────────────────
+
+test:unit:
+  stage: test
+  script:
+    - pnpm test:unit
+  artifacts:
+    when: always
+    reports:
+      junit: test-results/junit.xml
+    expire_in: 1 week
+
+# ─── BUILD STAGE ─────────────────────────────────────────────────────────────
+
+build:chrome:
+  stage: build
+  script:
+    - pnpm build:chrome
+  artifacts:
+    paths:
+      - .output/chrome-mv3/
+    expire_in: 1 week
+
+build:firefox:
+  stage: build
+  script:
+    - pnpm build:firefox
+  artifacts:
+    paths:
+      - .output/firefox-mv3/
+    expire_in: 1 week
+
+# ─── RELEASE STAGE (tags only) ──────────────────────────────────────────────
+
+package:
+  stage: release
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/
+  needs:
+    - job: build:chrome
+      artifacts: true
+    - job: build:firefox
+      artifacts: true
+  script:
+    - apt-get update -qq && apt-get install -y -qq zip > /dev/null
+    - VERSION="${CI_COMMIT_TAG#v}"
+    - echo "Packaging version ${VERSION}"
+    - cd .output && zip -r ../kimai-bp-chrome-${CI_COMMIT_TAG}.zip chrome-mv3/
+    - cd .output && zip -r ../kimai-bp-firefox-${CI_COMMIT_TAG}.zip firefox-mv3/
+    - ls -lh *.zip
+  artifacts:
+    paths:
+      - 'kimai-bp-chrome-*.zip'
+      - 'kimai-bp-firefox-*.zip'
+    expire_in: 4 weeks
+
+gitlab-release:
+  stage: release
+  image: registry.gitlab.com/gitlab-org/release-cli:latest
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/
+  needs:
+    - job: package
+      artifacts: true
+  before_script: []
+  cache: []
+  script:
+    - echo "Creating GitLab release for ${CI_COMMIT_TAG}"
+  release:
+    tag_name: $CI_COMMIT_TAG
+    name: 'Kimai Time Tracker ${CI_COMMIT_TAG}'
+    description: |
+      Release ${CI_COMMIT_TAG} of the Kimai Time Tracker browser extension.
+
+      ## Installation
+
+      - **Chrome**: Install from the [Chrome Web Store](https://chrome.google.com/webstore) or load the Chrome zip as an unpacked extension.
+      - **Firefox**: Install from [Firefox Add-ons](https://addons.mozilla.org) or load the Firefox zip as a temporary add-on.
+    assets:
+      links:
+        - name: 'Chrome extension (zip)'
+          url: '${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/kimai-bp-chrome-${CI_COMMIT_TAG}.zip?job=package'
+          link_type: package
+        - name: 'Firefox extension (zip)'
+          url: '${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/kimai-bp-firefox-${CI_COMMIT_TAG}.zip?job=package'
+          link_type: package
+
+# ─── PUBLISH STAGE (tags only, manual trigger) ──────────────────────────────
+
+publish:chrome:
+  stage: publish
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/
+      when: manual
+      allow_failure: true
+  needs:
+    - job: package
+      artifacts: true
+  script:
+    - npx chrome-webstore-upload-cli upload
+      --source kimai-bp-chrome-${CI_COMMIT_TAG}.zip
+      --extension-id ${CWS_EXTENSION_ID}
+      --client-id ${CWS_CLIENT_ID}
+      --client-secret ${CWS_CLIENT_SECRET}
+      --refresh-token ${CWS_REFRESH_TOKEN}
+    - npx chrome-webstore-upload-cli publish
+      --extension-id ${CWS_EXTENSION_ID}
+      --client-id ${CWS_CLIENT_ID}
+      --client-secret ${CWS_CLIENT_SECRET}
+      --refresh-token ${CWS_REFRESH_TOKEN}
+
+publish:firefox:
+  stage: publish
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/
+      when: manual
+      allow_failure: true
+  needs:
+    - job: package
+      artifacts: true
+    - job: build:firefox
+      artifacts: true
+  script:
+    - npx web-ext sign
+      --source-dir .output/firefox-mv3/
+      --api-key ${AMO_API_KEY}
+      --api-secret ${AMO_API_SECRET}
+      --channel listed

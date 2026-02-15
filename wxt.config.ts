@@ -30,7 +30,7 @@ export default defineConfig({
     host_permissions: ['https://*/*', 'http://*/*'],
     browser_specific_settings: {
       gecko: {
-        id: 'kimai-bp@example.com',
+        id: 'kimai-bp@lakedrops.com',
         strict_min_version: '128.0',
       },
     },

@@ -9,7 +9,7 @@
     "dev:firefox": "wxt --browser firefox",
     "build": "wxt build",
     "build:chrome": "wxt build --browser chrome",
-    "build:firefox": "wxt build --browser firefox --mv3 && rm -rf ~/kimai-bp-ext && cp -r .output/firefox-mv3 ~/kimai-bp-ext",
+    "build:firefox": "wxt build --browser firefox --mv3",
     "zip": "wxt zip",
     "postinstall": "wxt prepare",
     "test": "vitest run",
@@ -37,11 +37,13 @@
     "@types/js-yaml": "^4.0.9",
     "@typescript-eslint/eslint-plugin": "^8.55.0",
     "@typescript-eslint/parser": "^8.55.0",
+    "chrome-webstore-upload-cli": "^3.5.0",
     "eslint": "^9.39.2",
     "eslint-config-prettier": "^10.1.8",
     "jsdom": "^28.1.0",
     "prettier": "^3.8.1",
     "typescript": "^5.9.3",
-    "vitest": "^4.0.18"
+    "vitest": "^4.0.18",
+    "web-ext": "^9.3.0"
   }
 }
