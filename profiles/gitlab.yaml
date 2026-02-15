@@ -27,5 +27,5 @@ selectors:
     isSupported: '.work-item-router-view'
     issueId: '[data-testid="issuable-reference"]'
     issueTitle: '[data-testid="issuable-title"]'
-    itemContainer: '[data-testid="issuable-card-link-overlay"]'
+    itemContainer: '[data-testid="issuable-container"]'
     widgetAnchor: '[data-testid="issuable-title"]'
