@@ -1,11 +1,11 @@
 # GitLab Issue Tracker Profile
-# Supports GitLab issue list and detail pages (v17.0+)
+# Supports GitLab issue list and detail pages (v18.8+)
 
 id: gitlab
 name: GitLab
 platform: GitLab
 platformVersion: '18.8'
-profileVersion: '1.0.0'
+profileVersion: '2.0.0'
 description: >
   Detects issues on GitLab issue list and detail pages.
   Extracts issue IDs and titles for time tracking.
@@ -14,8 +14,18 @@ domains:
   - gitlab.com
 
 selectors:
-  isSupported: '.work-item-router-view'
-  issueId: '[data-testid="copy-reference-action"][data-clipboard-text],[data-testid="issuable-reference"]'
-  issueTitle: '[data-testid="work-item-title"],[data-testid="issuable-title"]'
-  itemContainer: '[data-testid="detail-wrapper"]'
-  widgetAnchor: '[data-testid="work-item-title"],[data-testid="issuable-title"]'
+  # Detail view — single issue page (work item / new UI)
+  - context: detail
+    isSupported: '.work-item-router-view'
+    issueId: '[data-testid="copy-reference-action"][data-clipboard-text]'
+    issueTitle: '[data-testid="work-item-title"]'
+    itemContainer: '[data-testid="detail-wrapper"]'
+    widgetAnchor: '[data-testid="work-item-title"]'
+
+  # List view — issue board / list (classic issuable UI)
+  - context: list
+    isSupported: '.issuable-list'
+    issueId: '[data-testid="issuable-reference"]'
+    issueTitle: '[data-testid="issuable-title"]'
+    itemContainer: '[data-testid="issuable-card-link-overlay"]'
+    widgetAnchor: '[data-testid="issuable-title"]'
