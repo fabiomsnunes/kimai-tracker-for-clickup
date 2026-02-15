@@ -1,0 +1,22 @@
+# GitLab Issue Tracker Profile
+# Supports GitLab issue list and detail pages (v17.0+)
+
+id: gitlab
+name: GitLab
+platform: GitLab
+platformVersion: '17.0'
+profileVersion: '1.0.0'
+description: >
+  Detects issues on GitLab issue list and detail pages.
+  Extracts issue IDs and titles for time tracking.
+
+domains:
+  - gitlab.com
+
+selectors:
+  # The issue list page has a list of issues; the detail page has a single issue
+  isSupported: '.issue-title, .issues-list .issue'
+  issueId: '.issuable-reference, .detail-page-header .breadcrumb-item-text'
+  issueTitle: '.issue-title-text a, .detail-page-header .title'
+  itemContainer: '.issue, .detail-page-header'
+  widgetAnchor: '.issuable-info-container, .issue-details'

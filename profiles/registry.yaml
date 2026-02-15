@@ -1,0 +1,34 @@
+# Profile Registry
+# Lists all available platform profiles for the Kimai browser plugin.
+# The extension fetches this file to discover available profiles.
+
+profiles:
+  - id: gitlab
+    name: GitLab
+    description: 'Detects issues on GitLab issue list and detail pages.'
+    profileVersion: '1.0.0'
+    platform: GitLab
+    platformVersion: '17.0'
+    domains:
+      - gitlab.com
+    filename: gitlab.yaml
+
+  - id: github
+    name: GitHub
+    description: 'Detects issues on GitHub issue list and detail pages.'
+    profileVersion: '1.0.0'
+    platform: GitHub
+    platformVersion: '2024.1'
+    domains:
+      - github.com
+    filename: github.yaml
+
+  - id: jira
+    name: Jira Cloud
+    description: 'Detects issues on Jira Cloud board views and issue detail pages.'
+    profileVersion: '1.0.0'
+    platform: Jira
+    platformVersion: '9.0'
+    domains:
+      - atlassian.net
+    filename: jira.yaml

@@ -1,0 +1,22 @@
+# GitHub Issue Tracker Profile
+# Supports GitHub issue list and detail pages
+
+id: github
+name: GitHub
+platform: GitHub
+platformVersion: '2024.1'
+profileVersion: '1.0.0'
+description: >
+  Detects issues on GitHub issue list and detail pages.
+  Extracts issue numbers and titles for time tracking.
+
+domains:
+  - github.com
+
+selectors:
+  # Issue list items or single issue detail page
+  isSupported: "[data-testid='issue-title'], .js-issue-title"
+  issueId: '.opened-by .issue-number, .gh-header-number'
+  issueTitle: "[data-testid='issue-title'] a, .js-issue-title"
+  itemContainer: '.js-issue-row, .gh-header-show'
+  widgetAnchor: '.flex-auto, .gh-header-actions'

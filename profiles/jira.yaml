@@ -1,0 +1,21 @@
+# Jira Issue Tracker Profile
+# Supports Jira Cloud board and issue detail views
+
+id: jira
+name: Jira Cloud
+platform: Jira
+platformVersion: '9.0'
+profileVersion: '1.0.0'
+description: >
+  Detects issues on Jira Cloud board views and issue detail pages.
+  Extracts issue keys (e.g., PROJ-123) and summaries for time tracking.
+
+domains:
+  - atlassian.net
+
+selectors:
+  # Board card or issue detail view
+  isSupported: "[data-testid='issue.views.issue-base.foundation.summary.heading'], [data-testid='software-board.board-container']"
+  issueId: "[data-testid='issue.views.issue-base.foundation.breadcrumbs.current-issue.item'] span, [data-testid='platform-board-kit.ui.card.card'] [data-testid='platform-card.ui.link']"
+  issueTitle: "[data-testid='issue.views.issue-base.foundation.summary.heading'], [data-testid='platform-board-kit.ui.card.card'] [data-testid='platform-card.common.ui.title']"
+  itemContainer: "[data-testid='issue.views.issue-base.foundation.summary.heading'], [data-testid='platform-board-kit.ui.card.card']"
