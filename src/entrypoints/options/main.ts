@@ -7,6 +7,7 @@ console.log('[kimai-bp:options] Loading options');
 
 import '~/components/kimai-options';
 import '~/components/kimai-profile-manager';
+import '~/components/kimai-pattern-manager';
 import '~/components/kimai-debug-profile-editor';
 
 import { debugMode } from '~/lib/storage';

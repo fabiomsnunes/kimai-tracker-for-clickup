@@ -1591,3 +1591,91 @@ The Lit-based `KimaiTrackDialog` component (567 lines) was built during the
 initial implementation attempt. It was **never imported** by any file in the
 codebase — dead code. Removed from the repository. Recoverable from git
 history if needed for popup/options pages where Lit works correctly.
+
+---
+
+## URL Pattern Management Panel
+
+### Problem
+
+Stored URL patterns (customer/project/activity settings per URL prefix) were
+invisible to the user. There was no way to see, delete, or propagate patterns
+to broader URL scopes. For example, a user who tracked an issue at
+`example.com/customer/project/issues` might want those same settings to apply
+to all of `example.com/customer` without having to track an item there first.
+
+### Design Decisions
+
+#### Decision 1: "Inherit upstream" via URL path walk-up
+
+**Chosen: Reuse `generatePatterns()` to compute parent targets.**
+
+`generatePatterns('https://host/a/b/c')` already produces
+`['https://host/a/b', 'https://host/a', 'https://host']`. These are the
+valid upstream targets. The user picks one, and the source pattern's settings
+are copied to the target via `savePatternSettings()`.
+
+If a pattern already exists at the target URL, the copy overwrites it. The
+UI shows an "exists" badge next to occupied targets and relabels the button
+as "Overwrite" to make this clear.
+
+**Why not auto-propagate?** Automatic inheritance on save was considered but
+rejected — it would create entries the user didn't explicitly request, making
+the pattern list harder to manage.
+
+#### Decision 2: Track button click event isolation
+
+Track buttons are injected near or inside clickable host-page elements (links,
+card overlays). `stopPropagation()` and `preventDefault()` are called on the
+button's click handler to prevent the event from reaching host-page handlers.
+
+#### Decision 3: Lit component for the panel
+
+The pattern manager lives in the options page (extension context), where Lit
+works correctly. Uses `<kimai-pattern-manager>` custom element with the same
+visual design language as `<kimai-profile-manager>` (card layout, btn-danger,
+btn-secondary, etc.).
+
+### What Was Built
+
+#### New Files
+
+| File                                      | Purpose                                              |
+| ----------------------------------------- | ---------------------------------------------------- |
+| `src/components/kimai-pattern-manager.ts` | Lit component for URL pattern management in settings |
+
+#### Modified Files
+
+| File                                  | Changes                                                              |
+| ------------------------------------- | -------------------------------------------------------------------- |
+| `src/lib/messages.ts`                 | Added `DeleteUrlPattern` and `CopyUrlPatternUp` messages             |
+| `src/entrypoints/background.ts`       | Added handlers for the 2 new messages                                |
+| `src/entrypoints/content.ts`          | Added `stopPropagation()` + `preventDefault()` to track button click |
+| `src/entrypoints/options/index.html`  | Added `<kimai-pattern-manager>` element                              |
+| `src/entrypoints/options/main.ts`     | Import pattern manager component                                     |
+| `tests/unit/patterns/matcher.test.ts` | Added 7 new tests (delete + copy upstream operations)                |
+
+#### New Message Types
+
+| Message            | Purpose                                               |
+| ------------------ | ----------------------------------------------------- |
+| `DeleteUrlPattern` | Remove a stored URL pattern by key                    |
+| `CopyUrlPatternUp` | Copy settings from one pattern to a less specific one |
+
+#### UI Features
+
+- **Pattern list**: Shows all stored patterns sorted alphabetically with
+  customer → project → activity chain and last-used timestamp
+- **Delete**: Red "Delete" button per pattern, removes it from storage
+- **Inherit upstream**: Expands a panel showing all valid parent patterns
+  (from `generatePatterns`). Each target shows a "Copy" button (or
+  "Overwrite" with an "exists" badge if that pattern already has settings)
+- **Status messages**: Success/error feedback after operations
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test` — 140/140 tests pass (133 existing + 7 new)
+- `pnpm build` — Chrome MV3 build succeeds (274 kB total)

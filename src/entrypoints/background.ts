@@ -295,6 +295,39 @@ export default defineBackground(() => {
           };
         }
 
+      case 'DeleteUrlPattern':
+        try {
+          const stored = await urlPatterns.getValue();
+          const updated = stored.filter((entry) => entry.pattern !== message.pattern);
+          await urlPatterns.setValue(updated);
+          console.log(`${LOG_PREFIX} Deleted URL pattern: ${message.pattern}`);
+          return { data: { deleted: true } };
+        } catch (err: unknown) {
+          return {
+            error: err instanceof Error ? err.message : 'Failed to delete URL pattern',
+          };
+        }
+
+      case 'CopyUrlPatternUp': {
+        try {
+          const stored = await urlPatterns.getValue();
+          const source = stored.find((entry) => entry.pattern === message.pattern);
+          if (!source) {
+            return { error: `Source pattern not found: ${message.pattern}` };
+          }
+          const updated = savePatternSettings(stored, message.targetPattern, source.settings);
+          await urlPatterns.setValue(updated);
+          console.log(
+            `${LOG_PREFIX} Copied URL pattern "${message.pattern}" → "${message.targetPattern}"`,
+          );
+          return { data: { copied: true } };
+        } catch (err: unknown) {
+          return {
+            error: err instanceof Error ? err.message : 'Failed to copy URL pattern',
+          };
+        }
+      }
+
       default: {
         const _exhaustive: never = message;
         console.error(`${LOG_PREFIX} Unknown message type:`, _exhaustive);

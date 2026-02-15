@@ -51,7 +51,9 @@ export type MessageType =
   | 'GetProfileForDomainWithDebug'
   | 'LookupUrlPattern'
   | 'StartTrackItem'
-  | 'GetUrlPatterns';
+  | 'GetUrlPatterns'
+  | 'DeleteUrlPattern'
+  | 'CopyUrlPatternUp';
 
 // ---------------------------------------------------------------------------
 // Request messages (sent from content/popup to background)
@@ -220,6 +222,20 @@ export interface GetUrlPatternsMessage {
   type: 'GetUrlPatterns';
 }
 
+export interface DeleteUrlPatternMessage {
+  type: 'DeleteUrlPattern';
+  /** The exact URL pattern key to delete. */
+  pattern: string;
+}
+
+export interface CopyUrlPatternUpMessage {
+  type: 'CopyUrlPatternUp';
+  /** The exact URL pattern key whose settings should be copied upstream. */
+  pattern: string;
+  /** The target (less specific) URL pattern to copy settings to. */
+  targetPattern: string;
+}
+
 // ---------------------------------------------------------------------------
 // Union of all request messages
 // ---------------------------------------------------------------------------
@@ -254,7 +270,9 @@ export type BackgroundMessage =
   | GetProfileForDomainWithDebugMessage
   | LookupUrlPatternMessage
   | StartTrackItemMessage
-  | GetUrlPatternsMessage;
+  | GetUrlPatternsMessage
+  | DeleteUrlPatternMessage
+  | CopyUrlPatternUpMessage;
 
 // ---------------------------------------------------------------------------
 // Response types (returned from background to caller)
@@ -291,6 +309,8 @@ export type MessageResponseMap = {
   LookupUrlPattern: ApiResult<UrlPatternEntry | null>;
   StartTrackItem: ApiResult<TimesheetEntry>;
   GetUrlPatterns: ApiResult<UrlPatternEntry[]>;
+  DeleteUrlPattern: ApiResult<{ deleted: boolean }>;
+  CopyUrlPatternUp: ApiResult<{ copied: boolean }>;
 };
 
 // ---------------------------------------------------------------------------

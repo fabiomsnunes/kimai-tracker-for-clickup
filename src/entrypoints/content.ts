@@ -362,7 +362,11 @@ function injectTrackButton(item: PageMatchItem): void {
   button.innerHTML = `${PLAY_ICON} Track`;
 
   // Click handler: stop if active, dispatch track-request otherwise
-  button.addEventListener('click', () => {
+  // stopPropagation + preventDefault prevent the click from reaching
+  // host-page handlers (links, overlays, card click targets, etc.)
+  button.addEventListener('click', (e) => {
+    e.stopPropagation();
+    e.preventDefault();
     void handleTrackButtonClick(button);
   });
 
