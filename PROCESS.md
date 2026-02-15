@@ -294,4 +294,63 @@ All checks pass:
 - `pnpm format:check` — All files formatted
 - `pnpm test` — 22/22 tests pass
 - `pnpm build` — Chrome MV3 build succeeds (128 KB total)
-- `pnpm build:firefox` — Firefox MV2 build succeeds (128 KB total)
+- `pnpm build:firefox` — Firefox MV3 build succeeds (128 KB total)
+
+---
+
+## 2026-02-15 — Firefox Testing & Compatibility Fixes
+
+### Problem: Snap Firefox Cannot Read Extension Files Outside ~/
+
+**Symptom:** `Unable to load script: moz-extension://…/content-scripts/content.js`
+
+Firefox on this system is installed as a **Snap package** (`/snap/firefox/…`). Snap sandboxing restricts filesystem access to the user's home directory. The project lives at `/var/dev/Tools/kimai-bp/`, so the build output at `.output/firefox-mv3/` is invisible to Snap Firefox.
+
+**Fix:** The `build:firefox` script now copies the build output to `~/kimai-bp-ext/` after building. The extension is loaded from there via `about:debugging`.
+
+```
+"build:firefox": "wxt build --browser firefox --mv3 && rm -rf ~/kimai-bp-ext && cp -r .output/firefox-mv3 ~/kimai-bp-ext"
+```
+
+**Dead end:** `pnpm dev:firefox` also fails because WXT's `web-ext` cannot launch Snap Firefox with a custom profile (Snap's confinement prevents it). Manual loading via `about:debugging` is the required workflow.
+
+### Problem: Vite `crossorigin` Attribute Breaks Firefox Extension Pages
+
+**Symptom:** Popup and options pages render as blank white boxes — no JS executes.
+
+Vite adds `crossorigin` to `<script type="module">` and `<link rel="modulepreload">` tags by default. In Firefox extension pages (`moz-extension://` protocol), the `crossorigin` attribute causes the browser to treat the request as a CORS fetch, which fails because extension-local resources don't serve CORS headers.
+
+**Fix:** Added a custom Vite plugin `stripCrossorigin` that removes ` crossorigin` from all HTML output via `transformIndexHtml`. Also disabled the module preload polyfill (`modulePreload: { polyfill: false }`) since it's unnecessary in extension contexts.
+
+### Problem: Firefox MV2 Does Not Reliably Support ES Modules in Extension Pages
+
+**Context:** WXT defaults to MV2 for Firefox. While Firefox 147 does support `<script type="module">` in extension pages, MV3 is the modern standard and avoids ambiguity.
+
+**Fix:** Changed `build:firefox` to use `--mv3` flag. Firefox 128+ supports MV3 fully.
+
+### Problem: Firefox Storage API Requires Explicit Addon ID for Temporary Extensions
+
+**Symptom:** `Connection failed: The storage API will not work with a temporary addon ID.`
+
+Firefox requires a stable addon ID for `browser.storage` to persist data. Temporary add-ons loaded via `about:debugging` get a random ID each time unless the manifest specifies one.
+
+**Fix:** Added `browser_specific_settings.gecko.id` to the manifest:
+
+```json
+"browser_specific_settings": {
+  "gecko": {
+    "id": "kimai-bp@example.com",
+    "strict_min_version": "128.0"
+  }
+}
+```
+
+### Firefox Testing Workflow (Final)
+
+```bash
+pnpm build:firefox          # Builds to .output/firefox-mv3/, copies to ~/kimai-bp-ext/
+```
+
+1. Open `about:debugging#/runtime/this-firefox`
+2. Load Temporary Add-on from `~/kimai-bp-ext/manifest.json`
+3. After code changes: `pnpm build:firefox` then click "Reload" in about:debugging

@@ -9,7 +9,7 @@
     "dev:firefox": "wxt --browser firefox",
     "build": "wxt build",
     "build:chrome": "wxt build --browser chrome",
-    "build:firefox": "wxt build --browser firefox",
+    "build:firefox": "wxt build --browser firefox --mv3 && rm -rf ~/kimai-bp-ext && cp -r .output/firefox-mv3 ~/kimai-bp-ext",
     "zip": "wxt zip",
     "postinstall": "wxt prepare",
     "test": "vitest run",
