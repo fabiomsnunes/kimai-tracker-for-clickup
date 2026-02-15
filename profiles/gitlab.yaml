@@ -4,7 +4,7 @@
 id: gitlab
 name: GitLab
 platform: GitLab
-platformVersion: '17.0'
+platformVersion: '18.8'
 profileVersion: '1.0.0'
 description: >
   Detects issues on GitLab issue list and detail pages.
@@ -14,9 +14,8 @@ domains:
   - gitlab.com
 
 selectors:
-  # The issue list page has a list of issues; the detail page has a single issue
-  isSupported: '.issue-title, .issues-list .issue'
-  issueId: '.issuable-reference, .detail-page-header .breadcrumb-item-text'
-  issueTitle: '.issue-title-text a, .detail-page-header .title'
-  itemContainer: '.issue, .detail-page-header'
-  widgetAnchor: '.issuable-info-container, .issue-details'
+  isSupported: '.work-item-router-view'
+  issueId: '[data-testid="copy-reference-action"][data-clipboard-text],[data-testid="issuable-reference"]'
+  issueTitle: '[data-testid="work-item-title"],[data-testid="issuable-title"]'
+  itemContainer: '[data-testid="detail-wrapper"]'
+  widgetAnchor: '[data-testid="work-item-title"],[data-testid="issuable-title"]'
