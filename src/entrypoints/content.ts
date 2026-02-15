@@ -23,6 +23,8 @@ import { sendMessage } from '~/lib/messages';
 import { matchPage, deepQuerySelectorAll } from '~/lib/profiles/matcher';
 import { activeTimesheet } from '~/lib/storage';
 import type { InstalledProfile, PageMatchItem, PageMatchResult } from '~/lib/profiles/types';
+import type { TrackingSettings } from '~/lib/patterns/types';
+import type { Customer, Project, Activity } from '~/lib/api/types';
 
 const LOG_PREFIX = '[kimai-bp:content]';
 
@@ -81,6 +83,9 @@ export default defineContentScript({
 
   async main(ctx) {
     console.log(`${LOG_PREFIX} Content script loaded`);
+
+    // Store ctx so track button click handlers can use it for dialog mounting
+    contentScriptCtx = ctx;
 
     // Use the debug-aware profile lookup (checks debug profile first)
     const hostname = window.location.hostname;
@@ -379,14 +384,551 @@ function injectTrackButton(item: PageMatchItem): void {
   console.log(`${LOG_PREFIX} Injected track button for ${item.issueId}: ${item.issueTitle}`);
 }
 
+// ---------------------------------------------------------------------------
+// Track dialog — plain HTML with manual Shadow DOM
+// ---------------------------------------------------------------------------
+
+/**
+ * CSS for the track dialog. Used inside a Shadow Root for style isolation.
+ */
+const DIALOG_CSS = `
+  :host {
+    all: initial;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 2147483647;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    font-size: 13px;
+  }
+  .overlay {
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.4);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .dialog {
+    background: white;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.18), 0 2px 8px rgba(0,0,0,0.1);
+    width: 380px;
+    max-width: 90vw;
+    overflow: hidden;
+    color: #1e293b;
+  }
+  .dialog-header {
+    padding: 14px 18px;
+    background: #1e293b;
+    color: white;
+  }
+  .dialog-header h3 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .issue-info {
+    margin-top: 6px;
+    font-size: 12px;
+    color: #94a3b8;
+    line-height: 1.4;
+  }
+  .issue-id {
+    color: #60a5fa;
+    font-weight: 500;
+  }
+  .dialog-body {
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .saved-info {
+    background: #f0fdf4;
+    border: 1px solid #bbf7d0;
+    border-radius: 6px;
+    padding: 10px 12px;
+    font-size: 12px;
+    color: #166534;
+    line-height: 1.5;
+  }
+  .saved-label {
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+  .saved-detail {
+    color: #15803d;
+  }
+  .change-link {
+    color: #2563eb;
+    cursor: pointer;
+    font-size: 12px;
+    text-decoration: underline;
+    background: none;
+    border: none;
+    padding: 0;
+    font-family: inherit;
+  }
+  .change-link:hover { color: #1d4ed8; }
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    color: #475569;
+    font-weight: 500;
+    font-size: 13px;
+  }
+  select {
+    padding: 7px 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    font-size: 13px;
+    background: white;
+    color: #1e293b;
+  }
+  select:focus {
+    outline: none;
+    border-color: #3b82f6;
+    box-shadow: 0 0 0 2px rgba(59,130,246,0.2);
+  }
+  select:disabled {
+    opacity: 0.5;
+    background: #f1f5f9;
+  }
+  .dialog-footer {
+    padding: 12px 18px;
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+    border-top: 1px solid #e2e8f0;
+  }
+  button.btn {
+    border: none;
+    border-radius: 6px;
+    padding: 8px 16px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+  }
+  .btn-start {
+    background: #22c55e;
+    color: white;
+  }
+  .btn-start:hover { background: #16a34a; }
+  .btn-start:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .btn-cancel {
+    background: #f1f5f9;
+    color: #475569;
+  }
+  .btn-cancel:hover { background: #e2e8f0; }
+  .error-msg {
+    color: #ef4444;
+    font-size: 12px;
+  }
+  .loading-msg {
+    color: #94a3b8;
+    font-size: 12px;
+    font-style: italic;
+  }
+`;
+
+/** The host element for the currently open dialog (if any). */
+let activeDialogHost: HTMLElement | null = null;
+
+/**
+ * Show the tracking dialog as a plain HTML overlay inside a manual Shadow Root.
+ *
+ * Avoids both:
+ * - _$Ev Lit lifecycle errors (no Lit components in page DOM)
+ * - CSS security errors (no createShadowRootUi which loads extension CSS)
+ *
+ * The dialog uses cascading dropdowns for customer/project/activity selection,
+ * with pre-filled values from a URL pattern match when available.
+ */
+async function showTrackDialog(
+  _ctx: ContentScriptCtx,
+  issueId: string,
+  issueTitle: string,
+): Promise<void> {
+  // Close any previously open dialog
+  closeTrackDialog();
+
+  // Lookup stored URL pattern settings
+  const pageUrl = window.location.href;
+  const lookupResult = await sendMessage({ type: 'LookupUrlPattern', pageUrl });
+  const savedSettings: TrackingSettings | null = lookupResult.data?.settings ?? null;
+
+  // Create host element with Shadow Root
+  const host = document.createElement('div');
+  host.id = 'kimai-track-dialog-host';
+  const shadow = host.attachShadow({ mode: 'open' });
+
+  // Inject styles
+  const styleEl = document.createElement('style');
+  styleEl.textContent = DIALOG_CSS;
+  shadow.appendChild(styleEl);
+
+  // Build the dialog DOM
+  const overlay = document.createElement('div');
+  overlay.className = 'overlay';
+
+  const dialog = document.createElement('div');
+  dialog.className = 'dialog';
+
+  // --- Header ---
+  const header = document.createElement('div');
+  header.className = 'dialog-header';
+  header.innerHTML =
+    `<h3>Start Time Tracking</h3>` +
+    `<div class="issue-info"><span class="issue-id">${escapeHtml(issueId)}</span> ${escapeHtml(issueTitle)}</div>`;
+
+  // --- Body ---
+  const body = document.createElement('div');
+  body.className = 'dialog-body';
+
+  // --- Footer ---
+  const footer = document.createElement('div');
+  footer.className = 'dialog-footer';
+
+  const cancelBtn = document.createElement('button');
+  cancelBtn.className = 'btn btn-cancel';
+  cancelBtn.textContent = 'Cancel';
+  cancelBtn.addEventListener('click', () => closeTrackDialog());
+
+  const startBtn = document.createElement('button');
+  startBtn.className = 'btn btn-start';
+  startBtn.textContent = 'Start Tracking';
+  startBtn.disabled = true;
+
+  footer.appendChild(cancelBtn);
+  footer.appendChild(startBtn);
+
+  dialog.appendChild(header);
+  dialog.appendChild(body);
+  dialog.appendChild(footer);
+  overlay.appendChild(dialog);
+  shadow.appendChild(overlay);
+
+  // Close on overlay background click
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) closeTrackDialog();
+  });
+
+  // Close on Escape key
+  overlay.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeTrackDialog();
+  });
+  overlay.setAttribute('tabindex', '-1');
+
+  document.body.appendChild(host);
+  activeDialogHost = host;
+  overlay.focus();
+
+  // --- Selection state ---
+  let selectedCustomerId: number | null = savedSettings?.customerId ?? null;
+  let selectedCustomerName = savedSettings?.customerName ?? '';
+  let selectedProjectId: number | null = savedSettings?.projectId ?? null;
+  let selectedProjectName = savedSettings?.projectName ?? '';
+  let selectedActivityId: number | null = savedSettings?.activityId ?? null;
+  let selectedActivityName = savedSettings?.activityName ?? '';
+
+  function updateStartButton() {
+    startBtn.disabled = !(selectedCustomerId && selectedProjectId && selectedActivityId);
+  }
+
+  startBtn.addEventListener('click', () => {
+    if (!selectedCustomerId || !selectedProjectId || !selectedActivityId) return;
+
+    const settings: TrackingSettings = {
+      customerId: selectedCustomerId,
+      customerName: selectedCustomerName,
+      projectId: selectedProjectId,
+      projectName: selectedProjectName,
+      activityId: selectedActivityId,
+      activityName: selectedActivityName,
+    };
+
+    void handleTrackConfirm(issueId, issueTitle, settings);
+  });
+
+  // --- Render body based on saved settings ---
+  if (savedSettings) {
+    renderSavedView();
+  } else {
+    renderDropdownView();
+  }
+
+  function renderSavedView() {
+    body.innerHTML = '';
+
+    const info = document.createElement('div');
+    info.className = 'saved-info';
+    info.innerHTML =
+      `<div class="saved-label">Previously used settings</div>` +
+      `<div class="saved-detail">${escapeHtml(selectedCustomerName)} / ${escapeHtml(selectedProjectName)} / ${escapeHtml(selectedActivityName)}</div>`;
+    body.appendChild(info);
+
+    const changeLink = document.createElement('button');
+    changeLink.className = 'change-link';
+    changeLink.textContent = 'Change customer / project / activity';
+    changeLink.addEventListener('click', () => renderDropdownView());
+    body.appendChild(changeLink);
+
+    updateStartButton();
+  }
+
+  function renderDropdownView() {
+    body.innerHTML = '';
+
+    // Customer dropdown
+    const customerLabel = document.createElement('label');
+    customerLabel.textContent = 'Customer';
+    const customerSelect = document.createElement('select');
+    customerSelect.innerHTML = '<option value="">-- Select customer --</option>';
+    customerLabel.appendChild(customerSelect);
+    body.appendChild(customerLabel);
+
+    // Project dropdown
+    const projectLabel = document.createElement('label');
+    projectLabel.textContent = 'Project';
+    const projectSelect = document.createElement('select');
+    projectSelect.innerHTML = '<option value="">-- Select project --</option>';
+    projectSelect.disabled = true;
+    projectLabel.appendChild(projectSelect);
+    body.appendChild(projectLabel);
+
+    // Activity dropdown
+    const activityLabel = document.createElement('label');
+    activityLabel.textContent = 'Activity';
+    const activitySelect = document.createElement('select');
+    activitySelect.innerHTML = '<option value="">-- Select activity --</option>';
+    activitySelect.disabled = true;
+    activityLabel.appendChild(activitySelect);
+    body.appendChild(activityLabel);
+
+    // Error display
+    const errorEl = document.createElement('div');
+    errorEl.className = 'error-msg';
+    errorEl.style.display = 'none';
+    body.appendChild(errorEl);
+
+    function showError(msg: string) {
+      errorEl.textContent = msg;
+      errorEl.style.display = 'block';
+    }
+
+    // Fetch and populate customers
+    void (async () => {
+      customerSelect.innerHTML = '<option value="">Loading...</option>';
+      const result = await sendMessage({ type: 'FetchCustomers' });
+      if (result.error) {
+        showError(result.error);
+        customerSelect.innerHTML = '<option value="">-- Select customer --</option>';
+        return;
+      }
+      const customers: Customer[] = result.data ?? [];
+      customerSelect.innerHTML = '<option value="">-- Select customer --</option>';
+      for (const c of customers) {
+        const opt = document.createElement('option');
+        opt.value = String(c.id);
+        opt.textContent = c.name;
+        if (c.id === selectedCustomerId) opt.selected = true;
+        customerSelect.appendChild(opt);
+      }
+
+      // If pre-selected, fetch projects
+      if (selectedCustomerId) {
+        await fetchProjects(selectedCustomerId, customers);
+      }
+    })();
+
+    customerSelect.addEventListener('change', () => {
+      const val = customerSelect.value;
+      if (!val) {
+        selectedCustomerId = null;
+        selectedCustomerName = '';
+        selectedProjectId = null;
+        selectedProjectName = '';
+        selectedActivityId = null;
+        selectedActivityName = '';
+        projectSelect.innerHTML = '<option value="">-- Select project --</option>';
+        projectSelect.disabled = true;
+        activitySelect.innerHTML = '<option value="">-- Select activity --</option>';
+        activitySelect.disabled = true;
+        updateStartButton();
+        return;
+      }
+      selectedCustomerId = Number(val);
+      const opt = customerSelect.options[customerSelect.selectedIndex];
+      selectedCustomerName = opt?.textContent ?? '';
+      selectedProjectId = null;
+      selectedProjectName = '';
+      selectedActivityId = null;
+      selectedActivityName = '';
+      activitySelect.innerHTML = '<option value="">-- Select activity --</option>';
+      activitySelect.disabled = true;
+      updateStartButton();
+      void fetchProjects(selectedCustomerId, []);
+    });
+
+    async function fetchProjects(customerId: number, _customers: Customer[]) {
+      projectSelect.innerHTML = '<option value="">Loading...</option>';
+      projectSelect.disabled = true;
+      const result = await sendMessage({ type: 'FetchProjects', customer: customerId });
+      if (result.error) {
+        showError(result.error);
+        projectSelect.innerHTML = '<option value="">-- Select project --</option>';
+        return;
+      }
+      const projects: Project[] = result.data ?? [];
+      projectSelect.innerHTML = '<option value="">-- Select project --</option>';
+      projectSelect.disabled = false;
+      for (const p of projects) {
+        const opt = document.createElement('option');
+        opt.value = String(p.id);
+        opt.textContent = p.name;
+        if (p.id === selectedProjectId) opt.selected = true;
+        projectSelect.appendChild(opt);
+      }
+
+      // If pre-selected, fetch activities
+      if (selectedProjectId) {
+        await fetchActivities(selectedProjectId);
+      }
+    }
+
+    projectSelect.addEventListener('change', () => {
+      const val = projectSelect.value;
+      if (!val) {
+        selectedProjectId = null;
+        selectedProjectName = '';
+        selectedActivityId = null;
+        selectedActivityName = '';
+        activitySelect.innerHTML = '<option value="">-- Select activity --</option>';
+        activitySelect.disabled = true;
+        updateStartButton();
+        return;
+      }
+      selectedProjectId = Number(val);
+      const opt = projectSelect.options[projectSelect.selectedIndex];
+      selectedProjectName = opt?.textContent ?? '';
+      selectedActivityId = null;
+      selectedActivityName = '';
+      updateStartButton();
+      void fetchActivities(selectedProjectId);
+    });
+
+    async function fetchActivities(projectId: number) {
+      activitySelect.innerHTML = '<option value="">Loading...</option>';
+      activitySelect.disabled = true;
+      const result = await sendMessage({ type: 'FetchActivities', project: projectId });
+      if (result.error) {
+        showError(result.error);
+        activitySelect.innerHTML = '<option value="">-- Select activity --</option>';
+        return;
+      }
+      const activities: Activity[] = result.data ?? [];
+      activitySelect.innerHTML = '<option value="">-- Select activity --</option>';
+      activitySelect.disabled = false;
+      for (const a of activities) {
+        const opt = document.createElement('option');
+        opt.value = String(a.id);
+        opt.textContent = a.name;
+        if (a.id === selectedActivityId) opt.selected = true;
+        activitySelect.appendChild(opt);
+      }
+
+      // If pre-selected from saved settings, ensure button is enabled
+      if (selectedActivityId) {
+        updateStartButton();
+      }
+    }
+
+    activitySelect.addEventListener('change', () => {
+      const val = activitySelect.value;
+      if (!val) {
+        selectedActivityId = null;
+        selectedActivityName = '';
+        updateStartButton();
+        return;
+      }
+      selectedActivityId = Number(val);
+      const opt = activitySelect.options[activitySelect.selectedIndex];
+      selectedActivityName = opt?.textContent ?? '';
+      updateStartButton();
+    });
+
+    updateStartButton();
+  }
+}
+
+/** Escape HTML entities to prevent XSS when building innerHTML. */
+function escapeHtml(text: string): string {
+  const div = document.createElement('div');
+  div.appendChild(document.createTextNode(text));
+  return div.innerHTML;
+}
+
+/** Close the currently open track dialog. */
+function closeTrackDialog(): void {
+  if (activeDialogHost) {
+    activeDialogHost.remove();
+    activeDialogHost = null;
+  }
+}
+
+/**
+ * Handle confirmed tracking settings from the dialog.
+ * Sends StartTrackItem to background and closes the dialog.
+ */
+async function handleTrackConfirm(
+  issueId: string,
+  issueTitle: string,
+  settings: TrackingSettings,
+): Promise<void> {
+  const pageUrl = window.location.href;
+
+  const result = await sendMessage({
+    type: 'StartTrackItem',
+    pageUrl,
+    issueId,
+    issueTitle,
+    settings,
+  });
+
+  if (result.error) {
+    console.error(`${LOG_PREFIX} Failed to start tracking:`, result.error);
+  } else {
+    console.log(`${LOG_PREFIX} Started tracking: ${issueId} ${issueTitle}`);
+  }
+
+  closeTrackDialog();
+}
+
+// ---------------------------------------------------------------------------
+// Track button click handler
+// ---------------------------------------------------------------------------
+
+/** The content script context, stored so the dialog can use createShadowRootUi. */
+let contentScriptCtx: ContentScriptCtx | null = null;
+
 /** Handle click on a plain track button. */
 async function handleTrackButtonClick(button: HTMLButtonElement): Promise<void> {
   const issueId = button.dataset['issueId'] ?? '';
+  const issueTitle = button.dataset['issueTitle'] ?? '';
   const isActive = button.dataset['active'] === 'true';
 
   button.disabled = true;
 
   if (isActive) {
+    // Stop the active timer
     const entry = await activeTimesheet.getValue();
     if (entry) {
       const result = await sendMessage({ type: 'StopTimer', id: entry.id });
@@ -394,10 +936,9 @@ async function handleTrackButtonClick(button: HTMLButtonElement): Promise<void> 
         console.error(`${LOG_PREFIX} Failed to stop timer:`, result.error);
       }
     }
-  } else {
-    // For now, log and let the user know what would be tracked.
-    // Full start-timer flow requires project/activity selection.
-    console.log(`${LOG_PREFIX} Track requested for: ${issueId}`);
+  } else if (contentScriptCtx) {
+    // Start tracking — show the dialog
+    await showTrackDialog(contentScriptCtx, issueId, issueTitle);
   }
 
   button.disabled = false;

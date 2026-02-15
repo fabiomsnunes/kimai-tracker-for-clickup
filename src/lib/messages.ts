@@ -14,6 +14,7 @@ import type {
   TimesheetCreateRequest,
   ApiResult,
 } from '~/lib/api/types';
+import type { TrackingSettings, UrlPatternEntry } from '~/lib/patterns/types';
 import type { InstalledProfile, ProfileRegistryEntry } from '~/lib/profiles/types';
 
 // ---------------------------------------------------------------------------
@@ -47,7 +48,10 @@ export type MessageType =
   | 'SaveDebugProfile'
   | 'GetDebugMatchDomain'
   | 'SaveDebugMatchDomain'
-  | 'GetProfileForDomainWithDebug';
+  | 'GetProfileForDomainWithDebug'
+  | 'LookupUrlPattern'
+  | 'StartTrackItem'
+  | 'GetUrlPatterns';
 
 // ---------------------------------------------------------------------------
 // Request messages (sent from content/popup to background)
@@ -192,6 +196,31 @@ export interface GetProfileForDomainWithDebugMessage {
 }
 
 // ---------------------------------------------------------------------------
+// URL pattern tracking messages
+// ---------------------------------------------------------------------------
+
+export interface LookupUrlPatternMessage {
+  type: 'LookupUrlPattern';
+  pageUrl: string;
+}
+
+export interface StartTrackItemMessage {
+  type: 'StartTrackItem';
+  /** The page URL where tracking was initiated (for pattern storage). */
+  pageUrl: string;
+  /** Issue/task ID extracted from the page. */
+  issueId: string;
+  /** Issue/task title extracted from the page. */
+  issueTitle: string;
+  /** The confirmed tracking settings (customer/project/activity). */
+  settings: TrackingSettings;
+}
+
+export interface GetUrlPatternsMessage {
+  type: 'GetUrlPatterns';
+}
+
+// ---------------------------------------------------------------------------
 // Union of all request messages
 // ---------------------------------------------------------------------------
 
@@ -222,7 +251,10 @@ export type BackgroundMessage =
   | SaveDebugProfileMessage
   | GetDebugMatchDomainMessage
   | SaveDebugMatchDomainMessage
-  | GetProfileForDomainWithDebugMessage;
+  | GetProfileForDomainWithDebugMessage
+  | LookupUrlPatternMessage
+  | StartTrackItemMessage
+  | GetUrlPatternsMessage;
 
 // ---------------------------------------------------------------------------
 // Response types (returned from background to caller)
@@ -256,6 +288,9 @@ export type MessageResponseMap = {
   GetDebugMatchDomain: ApiResult<string>;
   SaveDebugMatchDomain: ApiResult<{ saved: boolean }>;
   GetProfileForDomainWithDebug: ApiResult<{ profile: InstalledProfile | null; isDebug: boolean }>;
+  LookupUrlPattern: ApiResult<UrlPatternEntry | null>;
+  StartTrackItem: ApiResult<TimesheetEntry>;
+  GetUrlPatterns: ApiResult<UrlPatternEntry[]>;
 };
 
 // ---------------------------------------------------------------------------

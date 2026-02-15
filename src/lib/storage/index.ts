@@ -8,6 +8,7 @@
 import { storage } from '@wxt-dev/storage';
 
 import type { TimesheetEntry, Customer, Project, Activity } from '~/lib/api/types';
+import type { UrlPatternEntry } from '~/lib/patterns/types';
 import type { InstalledProfile } from '~/lib/profiles/types';
 
 // ---------------------------------------------------------------------------
@@ -103,4 +104,17 @@ export const debugProfileYaml = storage.defineItem<string>('local:debugProfileYa
  */
 export const debugMatchDomain = storage.defineItem<string>('local:debugMatchDomain', {
   defaultValue: '',
+});
+
+// ---------------------------------------------------------------------------
+// URL pattern tracking settings (persisted in browser.storage.local)
+// ---------------------------------------------------------------------------
+
+/**
+ * Stored URL pattern entries for remembering customer/project/activity
+ * settings per URL path. When starting tracking on a recognized URL pattern,
+ * the extension proposes the last-used settings as defaults.
+ */
+export const urlPatterns = storage.defineItem<UrlPatternEntry[]>('local:urlPatterns', {
+  defaultValue: [],
 });

@@ -39,6 +39,7 @@ import {
   debugMode,
   debugProfileYaml,
   debugMatchDomain,
+  urlPatterns,
 } from '~/lib/storage';
 
 describe('Storage definitions', () => {
@@ -101,5 +102,10 @@ describe('Storage definitions', () => {
   it('should define debugMatchDomain with empty string default', async () => {
     const value = await debugMatchDomain.getValue();
     expect(value).toBe('');
+  });
+
+  it('should define urlPatterns with empty array default', async () => {
+    const value = await urlPatterns.getValue();
+    expect(value).toEqual([]);
   });
 });

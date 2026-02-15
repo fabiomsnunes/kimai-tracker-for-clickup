@@ -6,8 +6,9 @@
  */
 
 import * as api from '~/lib/api/client';
+import { findMatchingPattern, getSavePattern, savePatternSettings } from '~/lib/patterns/matcher';
 import * as profiles from '~/lib/profiles/manager';
-import { activeTimesheet } from '~/lib/storage';
+import { activeTimesheet, urlPatterns } from '~/lib/storage';
 
 import type { BackgroundMessage, MessageResponseMap } from '~/lib/messages';
 
@@ -233,6 +234,64 @@ export default defineBackground(() => {
         } catch (err: unknown) {
           return {
             error: err instanceof Error ? err.message : 'Failed to find profile for domain',
+          };
+        }
+
+      // -----------------------------------------------------------------------
+      // URL pattern tracking
+      // -----------------------------------------------------------------------
+
+      case 'LookupUrlPattern':
+        try {
+          const stored = await urlPatterns.getValue();
+          const match = findMatchingPattern(message.pageUrl, stored);
+          return { data: match };
+        } catch (err: unknown) {
+          return {
+            error: err instanceof Error ? err.message : 'Failed to lookup URL pattern',
+          };
+        }
+
+      case 'StartTrackItem': {
+        // Build a description from issue ID and title
+        const description = `${message.issueId} ${message.issueTitle}`;
+        const { settings } = message;
+
+        const now = new Date();
+        const begin = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}T${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+
+        const startResult = await api.startTimesheet({
+          begin,
+          project: settings.projectId,
+          activity: settings.activityId,
+          description,
+          tags: settings.tags,
+        });
+
+        if (startResult.data) {
+          await activeTimesheet.setValue(startResult.data);
+
+          // Save the URL pattern for future use
+          const pattern = getSavePattern(message.pageUrl);
+          const stored = await urlPatterns.getValue();
+          const updated = savePatternSettings(stored, pattern, settings);
+          await urlPatterns.setValue(updated);
+
+          console.log(
+            `${LOG_PREFIX} Started tracking "${description}" — pattern saved: ${pattern}`,
+          );
+        }
+
+        return startResult;
+      }
+
+      case 'GetUrlPatterns':
+        try {
+          const stored = await urlPatterns.getValue();
+          return { data: stored };
+        } catch (err: unknown) {
+          return {
+            error: err instanceof Error ? err.message : 'Failed to get URL patterns',
           };
         }
 

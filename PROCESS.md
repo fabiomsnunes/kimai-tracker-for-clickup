@@ -1317,3 +1317,277 @@ discrepancies between "selectors match" and "items extracted" immediately visibl
 - `pnpm lint` — 0 warnings/errors
 - `pnpm format:check` — All files formatted
 - `pnpm test` — 112/112 tests pass
+
+---
+
+## Implement Tracking Start Per Item (#4)
+
+### Problem
+
+The track buttons injected by platform profiles only logged "Track requested"
+to the console. Users could not actually start time tracking from the inline
+buttons. The issue requires:
+
+1. Start/stop tracking from the inline track button
+2. Description derived from item ID and title
+3. Customer/project/activity selection by the user
+4. Smart URL pattern matching to remember and re-use settings
+
+### Design Decisions
+
+#### Decision 1: URL Pattern Matching Strategy
+
+**Chosen: Walk up URL path segments to find stored settings.**
+
+Given a URL like `https://gitlab.com/group/project/-/issues/42`:
+
+1. Remove the last path segment (the item-specific part) → `https://gitlab.com/group/project/-/issues`
+2. Check for stored settings at this pattern
+3. If not found, remove another segment → `https://gitlab.com/group/project/-`
+4. Continue until the domain root: `https://gitlab.com`
+5. First match wins
+
+**Save pattern:** When the user confirms settings, store them at the most
+specific pattern (URL with last segment removed). This means all issues in the
+same URL scope share the same customer/project/activity defaults.
+
+**Why this approach?**
+
+- The URL path structure reflects the organizational hierarchy of most
+  platforms: domain → group/org → project → resource type → item ID.
+- Removing the last segment gives the "container" URL — e.g. the issues list
+  for a project. All issues in that project likely use the same
+  customer/project/activity.
+- Walking up the path provides fallback: if the user tracked an issue before
+  in a different project under the same group, those settings are proposed.
+- Domain-level matching is the last resort — useful for single-project Kimai
+  users who always use the same settings.
+
+**Alternatives considered:**
+
+- Hostname-only matching: too coarse. A GitLab instance hosts many projects
+  with different customers.
+- Exact URL matching: too fine-grained. Every unique issue URL would need its
+  own settings entry.
+- Regex patterns: overpowered for this use case and harder for users to
+  understand.
+
+#### Decision 2: Tracking Settings Storage
+
+**Chosen: Flat array of `UrlPatternEntry` objects in `browser.storage.local`.**
+
+Each entry stores:
+
+- `pattern` — the URL pattern key (origin + path prefix)
+- `settings` — customer/project/activity IDs and cached names
+- `lastUsed` — ISO timestamp for potential future cleanup
+
+Names are cached alongside IDs so the confirmation dialog can show
+"Acme Corp / Website / Development" without needing API calls to resolve
+IDs to names.
+
+**Why not a tree/trie structure?** The flat array is simpler to serialize
+to `browser.storage.local` and the number of URL patterns a user accumulates
+is unlikely to exceed a few dozen. Linear scan with Map-based lookup
+(O(patterns × path_depth)) is fast enough.
+
+#### Decision 3: Track Dialog as Shadow Root Overlay
+
+**Chosen: Mount the track dialog via WXT's `createShadowRootUi()` as an
+overlay.**
+
+The track dialog is a Lit component (`<kimai-track-dialog>`) that needs:
+
+- Cascading customer → project → activity dropdowns
+- Pre-filled values from URL pattern match
+- Styled consistently with the extension's design
+
+Lit components cannot be injected directly into the page DOM from a WXT
+content script due to esbuild's class field compilation interfering with
+Lit's prototype setup (the `_$Ev` error documented earlier). However, Lit
+works correctly inside WXT's managed Shadow Root UI.
+
+The dialog is created on demand when the user clicks "Track" and removed
+when they confirm or cancel. Only one dialog can be open at a time.
+
+**Alternative considered:** Plain HTML dialog (like the track buttons).
+Rejected because the cascading dropdown logic with async data loading is
+complex enough to benefit from Lit's reactivity, and the dialog UI needs
+enough styling that hand-rolled DOM would be unmaintainable.
+
+#### Decision 4: Description Format
+
+**Chosen: `"{issueId} {issueTitle}"` as the timesheet description.**
+
+Example: `"project#42 Fix the login timeout bug"`
+
+This format:
+
+- Includes the full reference (e.g. `project#42`) for easy searching in Kimai
+- Includes the human-readable title for context
+- Is derived automatically — no user input needed
+
+#### Decision 5: Track Button Stop Behavior
+
+**Chosen: Stop button stops the active timer regardless of which item started it.**
+
+When a timer is running, clicking "Stop" on any track button (including the
+one that started it) stops the active timer. The extension only supports one
+active timer at a time (Kimai's constraint).
+
+The track button shows as "active" (green) when the active timesheet's
+description contains the button's issue ID. This is a heuristic match —
+it works because we control the description format.
+
+### What Was Built
+
+#### New Files
+
+| File                                   | Purpose                                                               |
+| -------------------------------------- | --------------------------------------------------------------------- |
+| `src/lib/patterns/types.ts`            | TypeScript types for `TrackingSettings`, `UrlPatternEntry`            |
+| `src/lib/patterns/matcher.ts`          | URL pattern generation, lookup, and save logic                        |
+| `src/lib/patterns/index.ts`            | Barrel exports                                                        |
+| `src/components/kimai-track-dialog.ts` | Lit dialog component (removed — replaced by plain HTML in content.ts) |
+| `tests/unit/patterns/matcher.test.ts`  | 20 tests for URL pattern matching                                     |
+
+#### Modified Files
+
+| File                                 | Changes                                                                           |
+| ------------------------------------ | --------------------------------------------------------------------------------- |
+| `src/lib/storage/index.ts`           | Added `urlPatterns` storage item                                                  |
+| `src/lib/messages.ts`                | Added 3 new message types: `LookupUrlPattern`, `StartTrackItem`, `GetUrlPatterns` |
+| `src/entrypoints/background.ts`      | Added handlers for the 3 new message types                                        |
+| `src/entrypoints/content.ts`         | Track dialog flow: show dialog on click, start timer on confirm, close on cancel  |
+| `tests/unit/storage/storage.test.ts` | Added test for `urlPatterns` storage item                                         |
+
+#### New Message Types
+
+| Message            | Purpose                                                                     |
+| ------------------ | --------------------------------------------------------------------------- |
+| `LookupUrlPattern` | Find stored tracking settings for a page URL (walks up path hierarchy)      |
+| `StartTrackItem`   | Start a timer with issue ID/title as description, save URL pattern settings |
+| `GetUrlPatterns`   | Retrieve all stored URL patterns (for future settings UI)                   |
+
+#### User Flow
+
+1. User visits a page with a matching platform profile (e.g. GitLab issue)
+2. Track buttons appear next to detected issues
+3. User clicks "Track" on an issue
+4. Extension checks for stored URL pattern settings:
+   - **Found:** Dialog shows pre-filled settings (customer/project/activity)
+     with a "Change" link to switch to dropdowns
+   - **Not found:** Dialog shows cascading dropdowns for selection
+5. User clicks "Start Tracking"
+6. Background starts a Kimai timer with description `"{issueId} {issueTitle}"`
+7. URL pattern settings are saved for future use
+8. Track button turns green with "Stop" label
+9. User clicks "Stop" to end the timer
+
+### Test Coverage
+
+20 new tests in `tests/unit/patterns/matcher.test.ts`:
+
+- `generatePatterns`: 8 tests (deep URL, single segment, root, no path,
+  trailing slashes, query params, invalid URL, http URLs)
+- `getSavePattern`: 3 tests (deep URL, single segment, root)
+- `findMatchingPattern`: 5 tests (most specific match, fallback to less
+  specific, no match, empty stored, domain-level match)
+- `savePatternSettings`: 4 tests (add new, replace existing, preserve others,
+  valid timestamp)
+
+1 new test in `tests/unit/storage/storage.test.ts`:
+
+- `urlPatterns` storage item default value
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test` — 133/133 tests pass (112 existing + 21 new)
+- `pnpm build` — Chrome MV3 build succeeds (268 kB total)
+
+---
+
+### Revision: Track Dialog — Lit + createShadowRootUi → Plain HTML + Manual Shadow Root
+
+The initial design (Decision 3 above) called for a Lit component inside WXT's
+`createShadowRootUi()`. This approach hit two blocking issues:
+
+#### Issue 1: `_$Ev` Lit Lifecycle Error
+
+Importing a Lit component in `content.ts` (even indirectly) registers its
+custom element globally. When the element is instantiated — including inside
+`createShadowRootUi` — esbuild's class field compilation interferes with
+Lit's `ReactiveElement` prototype setup, producing:
+
+```
+TypeError: this._$Ev is not a function
+```
+
+This is the same root cause documented in the earlier "Fix `_$Ev` Lit Lifecycle
+Error" section. Lit components work inside WXT's shadow root for the global
+widget (`<kimai-widget>`) because that component is imported and registered in
+a context where the timing works. But adding a second Lit import for the track
+dialog destabilised the setup.
+
+**Resolution:** The track dialog uses **zero Lit code**. All DOM is built with
+`document.createElement()`, event listeners are attached manually, and state
+is managed via closure variables.
+
+#### Issue 2: CSS Security Error in Firefox
+
+WXT's `createShadowRootUi()` generates a `<link rel="stylesheet">` tag
+pointing to `moz-extension://…/content-scripts/content.css`. Firefox's
+content security policy blocks loading `moz-extension://` resources from web
+page origins. The console shows:
+
+```
+Security Error: Content at https://example.com may not load data from moz-extension://…
+```
+
+Chrome does not have this restriction — `chrome-extension://` CSS loads fine.
+But the extension must work cross-browser.
+
+**Resolution:** The dialog uses a **manually created Shadow Root**
+(`host.attachShadow({ mode: 'open' })`) with styles injected as an inline
+`<style>` element. No external CSS files are referenced.
+
+#### Final Architecture
+
+```
+Track dialog:
+  ├── Host: <div id="kimai-track-dialog-host"> appended to document.body
+  ├── Shadow Root (manual, mode: 'open')
+  │   ├── <style> with DIALOG_CSS constant (~150 lines)
+  │   └── <div class="kimai-dialog-overlay">
+  │       └── <div class="kimai-dialog">
+  │           ├── Header (title + close button)
+  │           ├── Body (saved settings view OR cascading dropdowns)
+  │           └── Footer (Cancel + Start Tracking buttons)
+  └── State: closure variables (selectedCustomerId, etc.)
+```
+
+Key implementation details:
+
+- **Style isolation**: Shadow Root prevents page styles from affecting the
+  dialog and dialog styles from leaking out. `:host { all: initial; }`
+  resets inherited properties.
+- **z-index**: `2147483647` (max 32-bit int) ensures the dialog floats above
+  all page content.
+- **Cascading dropdowns**: Three `<select>` elements with async `sendMessage()`
+  calls to the background for data fetching. Customer → Project → Activity
+  cascade via change handlers that disable downstream selects during loading.
+- **Pre-fill from URL patterns**: `LookupUrlPattern` message returns stored
+  settings. If found, a "Previously used settings" info box is shown with a
+  "Change" link that switches to the dropdown view.
+- **XSS prevention**: `escapeHtml()` helper sanitises any user-controlled
+  strings before insertion via `innerHTML`.
+
+#### Removed: `src/components/kimai-track-dialog.ts`
+
+The Lit-based `KimaiTrackDialog` component (567 lines) was built during the
+initial implementation attempt. It was **never imported** by any file in the
+codebase — dead code. Removed from the repository. Recoverable from git
+history if needed for popup/options pages where Lit works correctly.
