@@ -427,3 +427,817 @@ Kept using `/api/tags/find` despite the simpler string response from `/api/tags`
 - `pnpm typecheck` — 0 errors
 - `pnpm lint` — 0 warnings/errors
 - `pnpm test:unit` — 22/22 tests pass
+
+---
+
+## 2026-02-15 — Platform Profiles for Task/Issue Management (#2)
+
+### Problem
+
+The browser plugin should support any type of task, issue, project, or other to-do management platform. When a user navigates to such a platform, the plugin should recognize it and inject tracking widgets next to detected items. This needs to be dynamic and user-configurable, not hard-coded.
+
+### Design Decisions
+
+#### Decision 1: Profile Storage Format — YAML Files in Repository
+
+**Chosen: YAML files in a `profiles/` directory at the repository root.**
+
+- YAML is human-readable and easy to write/review for contributors.
+- Each profile is a separate file (e.g., `gitlab.yaml`, `github.yaml`, `jira.yaml`).
+- A `registry.yaml` index file lists all available profiles for discovery.
+- The extension fetches profiles from the repository's raw file URLs.
+- Users download profiles they want; they're stored in `browser.storage.local`.
+
+**Why not JSON?** YAML supports comments, multi-line strings, and is more readable for CSS selector definitions which can be complex.
+
+**Why not in-extension bundling?** The issue explicitly requests dynamic download from the repository, so profiles are not hard-coded or bundled at build time. This allows adding new platform support without releasing a new extension version.
+
+#### Decision 2: Profile Schema
+
+Each profile contains:
+
+| Field                          | Purpose                                                         |
+| ------------------------------ | --------------------------------------------------------------- |
+| `id`                           | Unique identifier (slug)                                        |
+| `name`                         | Human-readable platform name                                    |
+| `platform` / `platformVersion` | Platform name and minimum supported version                     |
+| `profileVersion`               | Version string for update detection                             |
+| `description`                  | Brief description for the UI                                    |
+| `domains`                      | Known hostnames where this platform is deployed                 |
+| `selectors.isSupported`        | CSS selector: gate check — if present, page has trackable items |
+| `selectors.issueId`            | CSS selector: extracts issue/task identifier                    |
+| `selectors.issueTitle`         | CSS selector: extracts issue/task title                         |
+| `selectors.itemContainer`      | CSS selector (optional): wraps a single trackable item          |
+| `selectors.widgetAnchor`       | CSS selector (optional): where to inject the tracking widget    |
+
+The `isSupported` selector is the "gate" — if it doesn't match any element on the page, the profile is skipped entirely. This avoids expensive DOM scanning on non-matching pages.
+
+#### Decision 3: Domain Matching Strategy
+
+Domain matching uses two strategies combined:
+
+1. **Exact match** — hostname equals the profile domain exactly
+2. **Subdomain match** — hostname ends with `.{domain}` (e.g., `my-company.gitlab.com` matches `gitlab.com`)
+
+This handles both SaaS platforms (gitlab.com, github.com) and self-hosted instances (gitlab.mycompany.com). Users can add custom domains for private deployments that don't follow the subdomain pattern.
+
+**Partial hostname overlap prevention:** `gitlab.com` does NOT match a profile with domain `lab.com` — the check requires either exact match or a dot-prefixed suffix.
+
+#### Decision 4: Content Script Behavior — Profile-Based vs Global Widget
+
+**Chosen: Two modes based on profile availability.**
+
+- **Profile matched:** The content script uses CSS selectors to detect trackable items on the page and injects a compact inline tracking button (`<kimai-track-button>`) next to each item. Uses a MutationObserver and WXT's `wxt:locationchange` event to handle dynamically loaded content and SPA navigation.
+
+- **No profile matched:** Falls back to the existing global floating `<kimai-widget>` overlay (the original behavior). This ensures the extension is still usable on unrecognized platforms.
+
+**Why not Shadow DOM for inline buttons?** The inline tracking buttons are injected directly into the page DOM (without Shadow DOM wrapping). This is a deliberate tradeoff: Shadow DOM would provide style isolation but would break the visual integration with the host page. The buttons use minimal, defensive CSS that is unlikely to conflict. The global widget retains Shadow DOM because it's a complex floating panel.
+
+#### Decision 5: Auto-Update Mechanism
+
+Profiles check for updates every 6 hours via a `browser.alarms` alarm in the background service worker. The update process:
+
+1. Fetches the latest `registry.yaml` from the repository
+2. Compares `profileVersion` of each installed profile against the registry
+3. Downloads and replaces definitions where versions differ
+4. Preserves user customizations (enabled/disabled state, custom domains)
+
+This ensures users get CSS selector fixes and new platform support without manual intervention.
+
+#### Decision 6: YAML Parser — js-yaml
+
+**Chosen: `js-yaml` (4.x, ~27 KB)**
+
+- The most established YAML parser for JavaScript/TypeScript.
+- Pure JS, no native dependencies — works in all browser extension contexts.
+- Only used in the background service worker (not bundled into content scripts).
+- Alternative considered: writing a minimal YAML subset parser. Not worth the effort — js-yaml is battle-tested and handles edge cases (multi-line strings, anchors, comments) that a custom parser would miss.
+
+### What Was Built
+
+#### New Files
+
+| File                                      | Purpose                                              |
+| ----------------------------------------- | ---------------------------------------------------- |
+| `profiles/registry.yaml`                  | Index of all available profiles                      |
+| `profiles/gitlab.yaml`                    | GitLab issue tracker profile                         |
+| `profiles/github.yaml`                    | GitHub issue tracker profile                         |
+| `profiles/jira.yaml`                      | Jira Cloud issue tracker profile                     |
+| `src/lib/profiles/types.ts`               | TypeScript types for profiles, selectors, matches    |
+| `src/lib/profiles/parser.ts`              | YAML parsing and validation                          |
+| `src/lib/profiles/manager.ts`             | Profile lifecycle (download, install, update, match) |
+| `src/lib/profiles/matcher.ts`             | Page DOM scanning using CSS selectors                |
+| `src/lib/profiles/index.ts`               | Barrel exports                                       |
+| `src/components/kimai-profile-manager.ts` | Profile management UI component                      |
+| `src/components/kimai-track-button.ts`    | Inline tracking button component                     |
+| `tests/unit/profiles/parser.test.ts`      | 14 tests for YAML parsing                            |
+| `tests/unit/profiles/manager.test.ts`     | 23 tests for profile management                      |
+
+#### Modified Files
+
+| File                                 | Changes                                                            |
+| ------------------------------------ | ------------------------------------------------------------------ |
+| `src/lib/storage/index.ts`           | Added `installedProfiles` and `profileRepositoryUrl` storage items |
+| `src/lib/messages.ts`                | Added 9 new message types for profile operations                   |
+| `src/entrypoints/background.ts`      | Added profile message handlers + periodic update alarm             |
+| `src/entrypoints/content.ts`         | Refactored to use profile-based detection with fallback            |
+| `src/entrypoints/options/index.html` | Added `<kimai-profile-manager>` component                          |
+| `src/entrypoints/options/main.ts`    | Import profile manager component                                   |
+| `tests/unit/storage/storage.test.ts` | Added tests for new storage items                                  |
+| `package.json`                       | Added `js-yaml` dependency and `@types/js-yaml`                    |
+
+#### New Message Types
+
+9 new message types added to the background message protocol:
+
+| Message                | Purpose                                  |
+| ---------------------- | ---------------------------------------- |
+| `FetchProfileRegistry` | Download the registry.yaml index         |
+| `DownloadProfile`      | Download and install a single profile    |
+| `RemoveProfile`        | Uninstall a profile                      |
+| `ToggleProfile`        | Enable/disable a profile                 |
+| `AddCustomDomain`      | Add a user custom domain to a profile    |
+| `RemoveCustomDomain`   | Remove a user custom domain              |
+| `GetInstalledProfiles` | List all installed profiles              |
+| `CheckProfileUpdates`  | Check for and apply profile updates      |
+| `GetProfileForDomain`  | Find the matching profile for a hostname |
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test` — 61/61 tests pass (22 existing + 39 new)
+
+---
+
+## 2026-02-15 — Debug Mode & Local Debug Profile
+
+### Problem
+
+Profile authors need a way to develop and test CSS selectors for new platform profiles without publishing them to the repository first. They need to see which elements their selectors match on a live page, iterate quickly, and verify the extraction works correctly before committing the YAML file.
+
+### Design Decisions
+
+#### Decision 1: Debug Mode as a Global Toggle
+
+**Chosen: A single `sync:debugMode` boolean storage item, toggled from the settings page.**
+
+- When off (default), the extension behaves exactly as before — no performance cost, no extra UI, no debug overlays.
+- When on, the debug profile editor appears in settings, the debug profile is checked first during page matching, and matched elements are visually highlighted on the page.
+- Stored in `sync` storage so the preference follows the user across devices.
+
+#### Decision 2: Debug Profile as Raw YAML in Storage
+
+**Chosen: Store the debug profile as a raw YAML string (`local:debugProfileYaml`) that the user edits freely.**
+
+- The user writes/edits YAML directly in a textarea with monospace font and live validation feedback.
+- No structured form for the debug profile — the whole point is to let the user write YAML exactly as it would appear in a published profile file, so they can copy-paste it to a file when done.
+- Parsed on demand using the same `parseProfileYaml()` function used for repository profiles, so validation is identical.
+- A separate `local:debugMatchDomain` field overrides the profile's domains with a custom hostname, making it easy to test the same profile YAML against different sites.
+
+**Why not a structured editor?** A structured editor (separate fields for each selector) would prevent the user from learning the YAML format and wouldn't match the publishing workflow. The textarea-based approach means the user can paste a profile file directly.
+
+#### Decision 3: Debug Profile Priority
+
+**Chosen: Debug profile takes priority over all installed profiles when debug mode is active.**
+
+- When `debugMode` is true and the debug profile matches the current domain, it is used instead of any installed profile — even if an installed profile also matches.
+- This ensures the user's in-development profile is what they see, not an older installed version.
+- A new `findProfileForDomainWithDebug()` function wraps the existing `findProfileForDomain()` with the priority logic.
+- The content script uses `GetProfileForDomainWithDebug` message (new) which returns both the profile and an `isDebug` flag.
+
+#### Decision 4: Visual Debug Overlays
+
+**Chosen: Color-coded CSS outlines and labels injected into the page DOM when using a debug profile.**
+
+Each selector type gets a distinct color:
+
+- **isSupported** — green outline — the gate check
+- **issueId** — blue outline — the extracted ID
+- **issueTitle** — purple outline — the extracted title
+- **itemContainer** — amber outline — the item wrapper
+- **widgetAnchor** — red outline — the widget insertion point
+
+Each matched element gets:
+
+- A colored 2px outline
+- A subtle background tint
+- A floating label showing which selector matched it
+
+The overlays are applied via inline styles and cleaned up when the content script is invalidated. A summary line is logged to the console showing match counts for each selector.
+
+This gives profile authors immediate visual feedback without needing browser DevTools.
+
+#### Decision 5: Template and Editor UX
+
+The debug profile editor provides:
+
+- **Domain field** — type the hostname to test against
+- **YAML textarea** — with Tab-to-indent support, spellcheck off, monospace font
+- **Live validation** — parses the YAML on every keystroke, shows green/red border and error messages
+- **Selector preview** — when valid, shows the parsed selectors in a styled definition list
+- **Template button** — loads a commented YAML template with all fields documented
+- **Clear button** — resets everything
+
+The editor uses an amber/brown color scheme (distinct from the blue primary UI) to visually distinguish it as a debug/development tool.
+
+### What Was Built
+
+#### New Files
+
+| File                                           | Purpose                                                          |
+| ---------------------------------------------- | ---------------------------------------------------------------- |
+| `src/components/kimai-debug-profile-editor.ts` | YAML editor with live validation, domain input, selector preview |
+
+#### Modified Files
+
+| File                                  | Changes                                                                                                                                                                                                  |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/lib/storage/index.ts`            | Added `debugMode`, `debugProfileYaml`, `debugMatchDomain` storage items                                                                                                                                  |
+| `src/lib/profiles/manager.ts`         | Added 8 debug functions: `isDebugMode`, `setDebugMode`, `saveDebugProfileYaml`, `getDebugProfileYaml`, `saveDebugMatchDomain`, `getDebugMatchDomain`, `getDebugProfile`, `findProfileForDomainWithDebug` |
+| `src/lib/profiles/index.ts`           | Added barrel exports for all debug functions                                                                                                                                                             |
+| `src/lib/messages.ts`                 | Added 7 new message types for debug operations                                                                                                                                                           |
+| `src/entrypoints/background.ts`       | Added 7 debug message handlers                                                                                                                                                                           |
+| `src/entrypoints/content.ts`          | Refactored to use debug-aware profile lookup; added visual debug overlay system (color-coded outlines, labels, console summary)                                                                          |
+| `src/components/kimai-options.ts`     | Added debug mode toggle switch with amber styling                                                                                                                                                        |
+| `src/entrypoints/options/index.html`  | Added conditionally visible `<kimai-debug-profile-editor>` element                                                                                                                                       |
+| `src/entrypoints/options/main.ts`     | Added debug editor visibility toggle based on debug mode storage                                                                                                                                         |
+| `tests/unit/profiles/manager.test.ts` | Added 18 new tests for debug functions                                                                                                                                                                   |
+| `tests/unit/storage/storage.test.ts`  | Added 3 new tests for debug storage items                                                                                                                                                                |
+
+#### New Message Types
+
+7 new message types added:
+
+| Message                        | Purpose                                                         |
+| ------------------------------ | --------------------------------------------------------------- |
+| `GetDebugMode`                 | Read the debug mode state                                       |
+| `SetDebugMode`                 | Toggle debug mode on/off                                        |
+| `GetDebugProfile`              | Get the debug profile YAML string                               |
+| `SaveDebugProfile`             | Save the debug profile YAML string                              |
+| `GetDebugMatchDomain`          | Get the debug match domain                                      |
+| `SaveDebugMatchDomain`         | Save the debug match domain                                     |
+| `GetProfileForDomainWithDebug` | Find profile for hostname (debug-aware, returns `isDebug` flag) |
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test` — 82/82 tests pass (61 existing + 21 new)
+
+---
+
+## Bug Fix: Debug Mode Infinite Loop
+
+### Problem
+
+When debug mode is active and a profile matches the current page, the browser console
+floods with repeating log lines:
+
+```
+[kimai-bp:matcher] Page matched profile "debug" — scanning for items
+[kimai-bp:matcher] Found 1 trackable item(s) on this page
+[kimai-bp:content] [DEBUG] Overlay applied — isSupported: 1, issueId: 0, issueTitle: 1, items matched: 1
+```
+
+This repeats endlessly, pegging the CPU.
+
+### Root Cause
+
+A feedback loop between the `MutationObserver` and the debug overlay logic in
+`content.ts`:
+
+1. `MutationObserver` fires on any DOM change → calls `scanAndInject()`
+2. `scanAndInject()` → `applyDebugOverlays()` → `removeDebugOverlays()` (removes labels,
+   resets styles) → `highlightSelector()` (adds outlines, creates `<span>` label elements)
+3. All those DOM mutations trigger the `MutationObserver` again → step 1
+
+### Fix (content.ts)
+
+Two changes:
+
+1. **Guard flag `isApplyingOverlays`**: Set to `true` before `scanAndInject()` runs in
+   debug mode, checked at the top of the observer callback. While the flag is set, any
+   mutations triggered by our own overlay DOM changes are ignored.
+
+2. **Debounce (300ms)**: The observer callback is debounced so rapid DOM changes (e.g.,
+   page load, SPA transitions) don't trigger redundant scans. This also benefits
+   non-debug mode by reducing unnecessary re-scans.
+
+### First attempt: Guard flag (failed)
+
+Used an `isApplyingOverlays` boolean flag checked at the top of the observer callback.
+This did NOT work because `MutationObserver` callbacks are microtasks — they fire after
+the synchronous `scanAndInject()` completes and the `finally` block resets the flag. By
+the time the observer callback runs, `isApplyingOverlays` is already `false` again.
+
+### Second attempt: observer.disconnect() + reconnect (failed)
+
+Disconnect the `MutationObserver` before running `scanAndInject()` and reconnect in a
+`finally` block. Also added early return after debug overlays to skip track button
+injection.
+
+This still looped because of a deeper root cause: the debug overlay `<span>` labels were
+appended as **children of matched elements**. On the next scan (even without an observer),
+the labels themselves matched the profile's CSS selectors, changing match counts and
+producing different overlay DOM each time. The disconnect/reconnect only helped with the
+observer path but the initial scan + overlay → overlay matches selectors → different
+results feedback loop persisted.
+
+Also, the user was running `pnpm build:firefox` (manual build), not `pnpm dev`, so earlier
+source changes weren't being picked up without a rebuild.
+
+### Third attempt: three-pronged fix (working)
+
+**Root cause analysis:**
+
+1. `MutationObserver` triggers re-scans on any DOM change
+2. Debug overlay labels appended as children of matched elements get picked up by profile
+   CSS selectors on next scan (e.g., first scan: `issueId: 0`, after overlays added:
+   `issueId: 2`)
+3. Track button Lit components injected into raw page DOM during debug mode cause Lit
+   lifecycle errors (`_$Ev` is a minified Lit internal)
+
+**Three fixes applied:**
+
+1. **No MutationObserver in debug mode** — debug mode is a one-shot diagnostic tool.
+   The observer is only set up for non-debug profiles. Removed
+   `observer.disconnect()`/reconnect pattern entirely; non-debug mode uses a simple
+   debounced observer.
+
+2. **Isolated overlay container** — debug labels are no longer appended as children of
+   matched elements. Instead, a single `<div id="kimai-debug-overlays">` container at the
+   end of `<body>` holds all labels, positioned absolutely using `getBoundingClientRect()`.
+   Matched elements only receive a `data-kimai-debug` attribute (no child nodes). Styling
+   is applied via a dynamic `<style>` tag with attribute selectors, not inline styles.
+   This ensures overlay DOM can never match profile CSS selectors.
+
+3. **No track buttons in debug mode** — `scanAndInject()` returns early after applying
+   overlays when `isDebug` is true.
+
+### Decision: `_$Ev` Lit error
+
+`_$Ev` is a minified Lit internal lifecycle method. The `kimai-track-button` is a Lit
+component being inserted directly into the page DOM (not inside a Shadow Root). When the
+infinite loop repeatedly created/destroyed these components, Lit's internal state got
+corrupted. Fixing the loop (no observer in debug mode) and skipping track button injection
+in debug mode resolves this entirely.
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test` — 82/82 tests pass
+- `pnpm build:firefox` — successful
+
+---
+
+## Enhancement: Attribute Value Extraction in Selectors
+
+### Problem
+
+When a profile selector is a data attribute (e.g. `[data-work-item-iid]` in the GitLab
+profile), the matcher extracted `textContent` from the matched element. The actual value
+we need is the attribute value (e.g. `"42"`), not the element's visible text which could
+be anything or empty.
+
+### Fix (matcher.ts)
+
+Renamed `extractText` → `extractValue` with smart extraction logic:
+
+1. **Bare attribute selectors** (`[data-work-item-iid]`): extracts the attribute value
+   via `getAttribute()`. Detected with regex `/^\[([a-zA-Z][\w-]*)\]$/`.
+2. **All other selectors** (`.class`, `#id`, `div[data-foo="bar"]`, `.class[data-attr]`):
+   extracts `textContent` as before.
+
+The regex only matches selectors that are purely an attribute name in brackets — no value
+constraints, no compound selectors. This is intentional: `[data-type="issue"]` uses the
+attribute to _filter_, not to _extract_, so text content is the right fallback.
+
+### Additional fix: scope.matches() before querySelector()
+
+Added `findElement()` helper that checks `scope.matches(selector)` before
+`scope.querySelector(selector)`. This handles the common case where the data attribute is
+on the `itemContainer` element itself (e.g. `<div class="item" data-work-item-iid="42">`).
+`querySelector()` only searches descendants, missing the container element.
+
+### Changes
+
+| File                                  | Change                                                                                          |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `src/lib/profiles/matcher.ts`         | `extractText` → `extractValue`, `findElement` helper, `BARE_ATTR_SELECTOR_RE`                   |
+| `src/lib/profiles/types.ts`           | Updated JSDoc on `issueId` and `issueTitle` to document attribute extraction                    |
+| `tests/unit/profiles/matcher.test.ts` | **New file** — 17 tests covering text extraction, attribute extraction, multi/single-item modes |
+| `package.json`                        | Added `jsdom` dev dependency for DOM-based matcher tests                                        |
+
+### Test coverage (matcher.test.ts — 17 tests)
+
+- isSupported gate: 2 tests
+- Text content extraction: 2 tests
+- Attribute value extraction: 7 tests (bare attr, both fields, trim, empty, value constraint, compound)
+- Multi-item mode: 5 tests (containers, attr values, skip empty, ancestor attrs, widgetAnchor)
+- Single-item mode: 2 tests
+
+### Fix: ancestor element search with closest()
+
+The `[data-work-item-iid]` element in GitLab's DOM is an **ancestor** of the
+`itemContainer` (`[data-testid="detail-wrapper"]`), not a descendant:
+
+```html
+<div data-work-item-iid="42">
+  <!-- issueId is HERE -->
+  <div data-testid="detail-wrapper">
+    <!-- itemContainer -->
+    <h1 data-testid="work-item-title">Fix the bug</h1>
+  </div>
+</div>
+```
+
+`container.querySelector('[data-work-item-iid]')` only searches descendants, missing the
+parent. `container.matches()` only checks the container itself.
+
+**Fix:** `findElement()` now searches in three directions:
+
+1. `scope.matches(selector)` — the scope element itself
+2. `scope.querySelector(selector)` — descendants
+3. `scope.closest(selector)` — ancestors (new)
+
+This matches real-world DOM structures where data attributes live on wrapper elements
+above the logical container.
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test` — 100/100 tests pass (82 existing + 18 new)
+- `pnpm build:firefox` — successful
+
+### Regression: closest() in findElement broke title/overlay matching
+
+Adding `closest()` as a fallback in the general `findElement()` function broke selectors
+like `[data-testid="work-item-title"]`. The `closest()` call traversed ancestors
+indiscriminately, potentially returning wrong elements for non-attribute selectors. Debug
+overlay counts dropped from `issueTitle: 1` to `issueTitle: 0`.
+
+**Fix:** Reverted `findElement()` to only check self + descendants. Moved the `closest()`
+fallback into `extractValue()` where it's gated: only used for **bare attribute selectors**
+(`[data-work-item-iid]`) when the element wasn't found within the scope. This is safe
+because bare attribute selectors target specific data attributes that are meaningful
+regardless of where they sit in the DOM hierarchy.
+
+`findAnchor()` was never changed — it correctly uses `findElement()` (self + descendants
+only) since the anchor must be within/on the container.
+
+### Fix: debug mode timing on SPAs
+
+After removing the `MutationObserver` from debug mode (to fix the infinite loop), debug
+scans became one-shot — they ran immediately when the content script loaded. On SPAs like
+GitLab, the content script loads before Vue has rendered the issue elements, so all
+selectors matched 0 elements.
+
+**Fix:** Added `waitForSelector()` helper in `content.ts`. In debug mode:
+
+1. Waits for the `isSupported` gate element to appear (temporary `MutationObserver`,
+   disconnects on match, 15s timeout)
+2. Additional 500ms delay after gate appears, to let the SPA finish rendering remaining
+   elements (issueId, issueTitle, etc.)
+3. Then runs the single debug scan
+
+Non-debug mode is unaffected — it still uses its own long-lived `MutationObserver` that
+catches dynamically loaded content.
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test` — 100/100 tests pass
+- `pnpm build:firefox` — successful
+
+### Fix: Shadow DOM traversal for selector matching
+
+**Problem:** `document.querySelectorAll('[data-work-item-iid]')` returned 0 elements in
+the content script, but the same selector found 2 elements in the DevTools Inspector
+search field. The Inspector search pierces Shadow DOM boundaries; `querySelectorAll` does
+not.
+
+GitLab renders some work item components inside open Shadow Roots. Elements with
+`data-work-item-iid` live inside a Shadow Root, making them invisible to standard DOM
+queries from the content script.
+
+**Fix:** Added `deepQuerySelector` and `deepQuerySelectorAll` in `matcher.ts` that
+recursively traverse open Shadow Roots using `TreeWalker` + `element.shadowRoot`:
+
+1. First queries the light DOM (fast path)
+2. Walks the tree looking for elements with `shadowRoot`
+3. Recursively searches inside each shadow root (handles nesting)
+
+Updated all query sites:
+
+- `matchPage()` — gate check, container search, anchor fallback
+- `applyDebugOverlays()` — element highlighting and count logging
+- `waitForSelector()` — gate element detection for SPA timing
+- `findElement()` — scoped search within containers
+
+**Tests added:** 2 Shadow DOM tests in `matcher.test.ts`:
+
+- Single-item mode inside Shadow Root (gate + issueId + issueTitle)
+- Multi-item mode with itemContainers inside Shadow Root
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test` — 102/102 tests pass (82 existing + 20 matcher)
+- `pnpm build:firefox` — successful
+
+---
+
+## Issue ID Selector Fix & Smart Widget Placement
+
+### Issue ID selector change
+
+The `[data-work-item-iid]` attribute selector was not finding any elements on
+the GitLab issue detail page — even with Shadow DOM traversal. After manual DOM
+inspection, the correct attribute turned out to be `data-page-type-id` (present
+on the body or a wrapper element). Updated `profiles/gitlab.yaml`:
+
+```yaml
+issueId: '[data-page-type-id]'
+```
+
+This is still a bare attribute selector so the existing `extractValue()` logic
+(regex-based detection → `getAttribute()` instead of `textContent`) continues
+to work correctly.
+
+### Smart widget placement based on anchor element type
+
+The `widgetAnchor` selector resolves to different kinds of HTML elements
+depending on the platform. For GitLab it's a `<button>`, but other profiles
+might point at a `<div>` or `<h1>`.
+
+**Decision:** Check the anchor element's tag name to decide placement:
+
+- **Inline / void elements** (button, span, a, input, img, etc.) — insert the
+  track button as a **sibling** after the anchor. Appending a child inside an
+  inline element would break layout or be invalid HTML.
+- **Block / container elements** (div, section, h1, etc.) — append the track
+  button as a **child** at the end. This keeps it visually inside the container.
+
+Implemented via a `INLINE_TAGS` set of uppercase tag names checked with
+`anchor.tagName`. This is synchronous, requires no layout computation, and
+covers all standard inline/void HTML elements.
+
+**Alternative considered:** Using `getComputedStyle(anchor).display` to check
+for `inline`/`inline-block`. Rejected because it forces a layout reflow, and
+CSS can override the natural display of any element (a `div` could be
+`display: inline`), making it unreliable for determining whether the element
+_semantically_ accepts block children.
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test` — 102/102 tests pass
+- `pnpm build:firefox` — successful
+
+---
+
+## Compound Selector Attribute Extraction & MutationObserver Fix
+
+### Problem 1: issueId extracted as "Copy reference" instead of the actual ID
+
+The GitLab profile was updated to use a compound selector for `issueId`:
+
+```yaml
+issueId: '[data-testid="copy-reference-action"][data-clipboard-text],[data-testid="issuable-reference"]'
+```
+
+The intent: find the element with `data-testid="copy-reference-action"` and
+extract the value of `data-clipboard-text` (e.g. `project#42`). But
+`extractValue()` only recognised pure bare attribute selectors (`[attr]`), so
+it fell through to `textContent` and returned "Copy reference".
+
+**Fix:** Added `findBareAttribute()` — a regex-based function that scans any
+compound selector for bare `[attr]` segments (no value constraint). It returns
+the **last** bare attribute found, since the extraction target is typically
+appended at the end. `extractValue()` now checks both `BARE_ATTR_SELECTOR_RE`
+(simple case) and `findBareAttribute()` (compound case).
+
+Also made `extractValue()` handle comma-separated selector lists: it splits on
+`,`, tries each alternative in order, and returns the first successful
+extraction. This supports fallback selectors like:
+
+```
+[data-testid="copy-ref"][data-clipboard-text], [data-testid="issuable-reference"]
+```
+
+### Problem 2: `_$Ev` Lit lifecycle error in non-debug mode
+
+The MutationObserver detected DOM changes caused by our own `<kimai-track-button>`
+injection and triggered a re-scan while Lit was still initialising the first
+component. This caused the `_$Ev is not a function` error.
+
+**Fix:** Renamed `scanAndInject` → `runScan` with an `observer` parameter.
+Before injecting track buttons, `runScan` calls `observer.disconnect()`, then
+`observer.observe()` after injection completes. This prevents self-triggered
+re-scans without losing the ability to detect genuine page mutations.
+
+### Tests added
+
+3 new tests in `matcher.test.ts`:
+
+- Compound selector with value-constrained + bare attribute extraction
+  (`[data-testid="copy-ref"][data-clipboard-text]` → extracts `data-clipboard-text`)
+- Comma-separated selector fallback (first alternative absent, second matches)
+- Comma-separated selector priority (first alternative wins when both match)
+
+Updated 1 existing test: `.item[data-iid]` now correctly extracts the attribute
+value `"42"` instead of textContent `"Text content"`.
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test` — 105/105 tests pass (102 existing + 3 new)
+- `pnpm build:firefox` — successful
+
+---
+
+## Fix \_$Ev Lit Lifecycle Error & Deferred Component Creation
+
+### Root cause analysis
+
+The `TypeError: this._$Ev is not a function` error persisted in non-debug mode
+despite the MutationObserver disconnect/reconnect fix. The error fires during
+`document.createElement('kimai-track-button')` — the browser instantiates the
+Lit class synchronously, and Lit's constructor calls `_$Ev()` which is an
+internal method that sets up the update lifecycle (`enableUpdating`, `_$AL`,
+`requestUpdate`).
+
+Investigation of the minified build output revealed the issue: esbuild (used by
+Vite for TypeScript transformation) compiles `@property() issueId = ''` into
+`this.issueId=""` inside the constructor, despite `useDefineForClassFields: false`
+in `tsconfig.json`. This is because esbuild reads tsconfig settings for type
+stripping but may not fully respect `useDefineForClassFields` for its class
+transformation. The class field assignments in the constructor can interfere with
+Lit's prototype-based property setup from decorators.
+
+### Attempted fix: deferred Lit component creation (FAILED)
+
+Tried two approaches — neither resolved the `_$Ev` error:
+
+1. **Microtask (`Promise.resolve().then()`)** — Lit element created after
+   current execution completes. Error still fires.
+2. **Macrotask (`setTimeout(0)`)** — Lit element created in next event loop
+   iteration. Error still fires.
+
+Also tried adding `tsconfigRaw: { compilerOptions: { useDefineForClassFields:
+false } }` to the Vite esbuild config. This had no effect — esbuild's
+transform still compiled class fields into constructor assignments.
+
+The root cause: Lit's ReactiveElement constructor calls `this._$Ev()` during
+`super()`. This works when the prototype chain is intact, but esbuild's class
+field compilation interferes with Lit's decorated property setup regardless of
+timing. The `_$Ev` method IS on the prototype (confirmed by examining the
+minified output), but the constructor call fails.
+
+Importantly, `kimai-widget` (used via `createShadowRootUi`) works fine — it's
+created inside WXT's managed shadow root. The issue is specific to custom
+elements injected directly into the page DOM via `document.createElement`.
+
+### Fix: replace Lit track button with plain HTML
+
+Nuclear option: bypass Lit entirely for in-page track buttons. Replaced the
+`<kimai-track-button>` Lit component with a plain `<button class="kimai-track-btn">`
+element built with standard DOM APIs.
+
+Key changes in `content.ts`:
+
+- Removed `import '~/components/kimai-track-button'` (no longer needed)
+- Added `import { activeTimesheet }` for state watching
+- `ensureTrackButtonStyles()` — injects a `<style>` tag once for all buttons
+- `injectTrackButton()` — creates a plain `<button>` with data attributes
+- `handleTrackButtonClick()` — stop/track logic via `sendMessage`
+- `updateTrackButtonState()` — updates button appearance based on active timesheet
+- Storage watcher on `activeTimesheet` updates all buttons when timer state changes
+
+Benefits:
+
+- No Lit lifecycle, no `_$Ev` error, no custom element registration issues
+- No shadow DOM — styles are injected as a page-level `<style>` tag
+- Smaller bundle (66.91 kB vs 67.9 kB)
+- Button state is reactive via `activeTimesheet.watch()`
+
+The `kimai-track-button.ts` Lit component is kept in the codebase for potential
+future use inside WXT shadow root UIs where Lit works correctly.
+
+Also reverted the `tsconfigRaw` esbuild config from `wxt.config.ts` since it
+was ineffective.
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test` — 105/105 tests pass
+- `pnpm build:firefox` — successful
+
+---
+
+## Multi-Context Selector Sets
+
+### Problem
+
+The GitLab profile needed to support two different page layouts with different
+DOM structures: the **detail view** (single work item) and the **list view**
+(issue board). Using comma-separated selectors in a single selector set didn't
+work because the `issueId` / `issueTitle` elements weren't always descendants
+of the `itemContainer` elements — each view has its own container and data
+element structure.
+
+### Design
+
+`ProfileDefinition.selectors` is now an **array** of selector sets instead of
+a single object. Each set represents a page **context** (e.g. "detail", "list").
+
+```yaml
+selectors:
+  - context: detail
+    isSupported: '.work-item-router-view'
+    issueId: '[data-testid="copy-reference-action"][data-clipboard-text]'
+    issueTitle: '[data-testid="work-item-title"]'
+    itemContainer: '[data-testid="detail-wrapper"]'
+    widgetAnchor: '[data-testid="work-item-title"]'
+  - context: list
+    isSupported: '.issuable-list'
+    issueId: '[data-testid="issuable-reference"]'
+    issueTitle: '[data-testid="issuable-title"]'
+    itemContainer: '[data-testid="issuable-card-link-overlay"]'
+    widgetAnchor: '[data-testid="issuable-title"]'
+```
+
+**Matching behaviour:** The matcher tries each context's `isSupported` gate in
+order. The first context that matches is used for item extraction. This gives
+profile authors explicit control over priority.
+
+**Backward compatibility:** The parser accepts both the old single-object
+format and the new array format. A single object is automatically wrapped in a
+one-element array.
+
+### Changes
+
+**`types.ts`:**
+
+- `ProfileSelectors` gained optional `context?: string` field
+- `ProfileDefinition.selectors` changed from `ProfileSelectors` to `ProfileSelectors[]`
+- `PageMatchResult` gained `context: string` field
+
+**`parser.ts`:**
+
+- `parseSelectors()` now accepts both object and array formats
+- New `parseSingleSelectorSet()` helper extracted from old `parseSelectors()`
+- Explicit guard for missing `selectors` field with clear error message
+
+**`matcher.ts`:**
+
+- `matchPage()` iterates over contexts, uses first whose gate matches
+- Logs include context label: `context "detail"` / `context "list"`
+
+**`content.ts`:**
+
+- `waitForSelector` in debug mode waits for ANY context's gate (joins with `,`)
+- `applyDebugOverlays` shows overlays for ALL contexts with `context:type` labels
+- Debug log now per-context summaries
+
+**`kimai-debug-profile-editor.ts`:**
+
+- Selector preview shows context labels: `[detail] isSupported`, `[list] issueId`
+
+**`profiles/gitlab.yaml`:**
+
+- Converted to multi-context format with `detail` and `list` contexts
+- Bumped `profileVersion` to `2.0.0`
+
+### Tests
+
+6 new tests:
+
+- Parser: multi-context array parsing, legacy single-object wrapping
+- Matcher: first-match context selection, null when no context matches,
+  priority when multiple contexts could match, default context label
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test` — 111/111 tests pass (105 existing + 6 new)
+- `pnpm build:firefox` — successful

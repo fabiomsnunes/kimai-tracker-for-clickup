@@ -8,6 +8,7 @@
 import { storage } from '@wxt-dev/storage';
 
 import type { TimesheetEntry, Customer, Project, Activity } from '~/lib/api/types';
+import type { InstalledProfile } from '~/lib/profiles/types';
 
 // ---------------------------------------------------------------------------
 // User settings (persisted in browser.storage.sync)
@@ -58,4 +59,48 @@ export const activeTimesheet = storage.defineItem<TimesheetEntry | null>('local:
 /** Whether the floating widget is visible on the current page */
 export const widgetVisible = storage.defineItem<boolean>('sync:widgetVisible', {
   defaultValue: true,
+});
+
+// ---------------------------------------------------------------------------
+// Platform profiles (persisted in browser.storage.local)
+// ---------------------------------------------------------------------------
+
+/** Installed platform profiles (downloaded from repository and configured by user). */
+export const installedProfiles = storage.defineItem<InstalledProfile[]>('local:installedProfiles', {
+  defaultValue: [],
+});
+
+/**
+ * Repository base URL for fetching profiles.
+ * Defaults to the project's GitLab raw file URL.
+ * Users could override this to point to a fork or mirror.
+ */
+export const profileRepositoryUrl = storage.defineItem<string>('sync:profileRepositoryUrl', {
+  defaultValue: 'https://gitlab.lakedrops.com/jurgenhaas/kimai-bp/-/raw/main/profiles',
+});
+
+// ---------------------------------------------------------------------------
+// Debug mode (persisted in browser.storage.sync)
+// ---------------------------------------------------------------------------
+
+/** Whether debug mode is enabled. Shows debug UI and enables the debug profile. */
+export const debugMode = storage.defineItem<boolean>('sync:debugMode', {
+  defaultValue: false,
+});
+
+/**
+ * Raw YAML content of the user-editable debug profile.
+ * Only active when debugMode is enabled.
+ */
+export const debugProfileYaml = storage.defineItem<string>('local:debugProfileYaml', {
+  defaultValue: '',
+});
+
+/**
+ * The domain (hostname) to match the debug profile against.
+ * When debug mode is on and this matches the current page's hostname,
+ * the debug profile takes priority over all installed profiles.
+ */
+export const debugMatchDomain = storage.defineItem<string>('local:debugMatchDomain', {
+  defaultValue: '',
 });

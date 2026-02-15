@@ -14,6 +14,7 @@ import type {
   TimesheetCreateRequest,
   ApiResult,
 } from '~/lib/api/types';
+import type { InstalledProfile, ProfileRegistryEntry } from '~/lib/profiles/types';
 
 // ---------------------------------------------------------------------------
 // Message type discriminator
@@ -30,7 +31,23 @@ export type MessageType =
   | 'FetchProjects'
   | 'FetchActivities'
   | 'FindTags'
-  | 'TestConnection';
+  | 'TestConnection'
+  | 'FetchProfileRegistry'
+  | 'DownloadProfile'
+  | 'RemoveProfile'
+  | 'ToggleProfile'
+  | 'AddCustomDomain'
+  | 'RemoveCustomDomain'
+  | 'GetInstalledProfiles'
+  | 'CheckProfileUpdates'
+  | 'GetProfileForDomain'
+  | 'GetDebugMode'
+  | 'SetDebugMode'
+  | 'GetDebugProfile'
+  | 'SaveDebugProfile'
+  | 'GetDebugMatchDomain'
+  | 'SaveDebugMatchDomain'
+  | 'GetProfileForDomainWithDebug';
 
 // ---------------------------------------------------------------------------
 // Request messages (sent from content/popup to background)
@@ -90,6 +107,91 @@ export interface TestConnectionMessage {
 }
 
 // ---------------------------------------------------------------------------
+// Profile management messages
+// ---------------------------------------------------------------------------
+
+export interface FetchProfileRegistryMessage {
+  type: 'FetchProfileRegistry';
+}
+
+export interface DownloadProfileMessage {
+  type: 'DownloadProfile';
+  entry: ProfileRegistryEntry;
+}
+
+export interface RemoveProfileMessage {
+  type: 'RemoveProfile';
+  profileId: string;
+}
+
+export interface ToggleProfileMessage {
+  type: 'ToggleProfile';
+  profileId: string;
+  enabled: boolean;
+}
+
+export interface AddCustomDomainMessage {
+  type: 'AddCustomDomain';
+  profileId: string;
+  domain: string;
+}
+
+export interface RemoveCustomDomainMessage {
+  type: 'RemoveCustomDomain';
+  profileId: string;
+  domain: string;
+}
+
+export interface GetInstalledProfilesMessage {
+  type: 'GetInstalledProfiles';
+}
+
+export interface CheckProfileUpdatesMessage {
+  type: 'CheckProfileUpdates';
+}
+
+export interface GetProfileForDomainMessage {
+  type: 'GetProfileForDomain';
+  hostname: string;
+}
+
+// ---------------------------------------------------------------------------
+// Debug mode messages
+// ---------------------------------------------------------------------------
+
+export interface GetDebugModeMessage {
+  type: 'GetDebugMode';
+}
+
+export interface SetDebugModeMessage {
+  type: 'SetDebugMode';
+  enabled: boolean;
+}
+
+export interface GetDebugProfileMessage {
+  type: 'GetDebugProfile';
+}
+
+export interface SaveDebugProfileMessage {
+  type: 'SaveDebugProfile';
+  yaml: string;
+}
+
+export interface GetDebugMatchDomainMessage {
+  type: 'GetDebugMatchDomain';
+}
+
+export interface SaveDebugMatchDomainMessage {
+  type: 'SaveDebugMatchDomain';
+  domain: string;
+}
+
+export interface GetProfileForDomainWithDebugMessage {
+  type: 'GetProfileForDomainWithDebug';
+  hostname: string;
+}
+
+// ---------------------------------------------------------------------------
 // Union of all request messages
 // ---------------------------------------------------------------------------
 
@@ -104,7 +206,23 @@ export type BackgroundMessage =
   | FetchProjectsMessage
   | FetchActivitiesMessage
   | FindTagsMessage
-  | TestConnectionMessage;
+  | TestConnectionMessage
+  | FetchProfileRegistryMessage
+  | DownloadProfileMessage
+  | RemoveProfileMessage
+  | ToggleProfileMessage
+  | AddCustomDomainMessage
+  | RemoveCustomDomainMessage
+  | GetInstalledProfilesMessage
+  | CheckProfileUpdatesMessage
+  | GetProfileForDomainMessage
+  | GetDebugModeMessage
+  | SetDebugModeMessage
+  | GetDebugProfileMessage
+  | SaveDebugProfileMessage
+  | GetDebugMatchDomainMessage
+  | SaveDebugMatchDomainMessage
+  | GetProfileForDomainWithDebugMessage;
 
 // ---------------------------------------------------------------------------
 // Response types (returned from background to caller)
@@ -122,6 +240,22 @@ export type MessageResponseMap = {
   FetchActivities: ApiResult<Activity[]>;
   FindTags: ApiResult<Tag[]>;
   TestConnection: ApiResult<{ message: string }>;
+  FetchProfileRegistry: ApiResult<ProfileRegistryEntry[]>;
+  DownloadProfile: ApiResult<InstalledProfile>;
+  RemoveProfile: ApiResult<{ removed: boolean }>;
+  ToggleProfile: ApiResult<{ toggled: boolean }>;
+  AddCustomDomain: ApiResult<{ added: boolean }>;
+  RemoveCustomDomain: ApiResult<{ removed: boolean }>;
+  GetInstalledProfiles: ApiResult<InstalledProfile[]>;
+  CheckProfileUpdates: ApiResult<string[]>;
+  GetProfileForDomain: ApiResult<InstalledProfile | null>;
+  GetDebugMode: ApiResult<boolean>;
+  SetDebugMode: ApiResult<{ set: boolean }>;
+  GetDebugProfile: ApiResult<string>;
+  SaveDebugProfile: ApiResult<{ saved: boolean }>;
+  GetDebugMatchDomain: ApiResult<string>;
+  SaveDebugMatchDomain: ApiResult<{ saved: boolean }>;
+  GetProfileForDomainWithDebug: ApiResult<{ profile: InstalledProfile | null; isDebug: boolean }>;
 };
 
 // ---------------------------------------------------------------------------

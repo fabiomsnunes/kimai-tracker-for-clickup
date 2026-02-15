@@ -11,16 +11,27 @@
         box-sizing: border-box;
       }
       body {
-        font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+        font-family:
+          'Segoe UI',
+          system-ui,
+          -apple-system,
+          sans-serif;
         background: #f8fafc;
         display: flex;
-        justify-content: center;
+        flex-direction: column;
+        align-items: center;
+        gap: 24px;
         padding: 40px 20px;
       }
     </style>
   </head>
   <body>
     <kimai-options></kimai-options>
+    <kimai-profile-manager style="max-width: 520px; width: 100%"></kimai-profile-manager>
+    <kimai-debug-profile-editor
+      id="debug-editor"
+      style="display: none"
+    ></kimai-debug-profile-editor>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

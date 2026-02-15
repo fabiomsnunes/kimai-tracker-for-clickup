@@ -6,7 +6,7 @@ import { LitElement, html, css } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 
 import { sendMessage } from '~/lib/messages';
-import { kimaiBaseUrl, kimaiApiToken } from '~/lib/storage';
+import { kimaiBaseUrl, kimaiApiToken, debugMode } from '~/lib/storage';
 
 @customElement('kimai-options')
 export class KimaiOptions extends LitElement {
@@ -148,6 +148,76 @@ export class KimaiOptions extends LitElement {
       color: #2563eb;
       border: 1px solid #bfdbfe;
     }
+
+    .debug-toggle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 0;
+      border-top: 1px solid #e2e8f0;
+    }
+
+    .debug-toggle-label {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .debug-toggle-label span {
+      font-size: 13px;
+      font-weight: 500;
+      color: #334155;
+    }
+
+    .debug-toggle-label .hint {
+      font-size: 11px;
+      color: #94a3b8;
+    }
+
+    .toggle-switch {
+      position: relative;
+      width: 40px;
+      height: 22px;
+      flex-shrink: 0;
+    }
+
+    .toggle-switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .toggle-slider {
+      position: absolute;
+      cursor: pointer;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background-color: #cbd5e1;
+      border-radius: 11px;
+      transition: 0.2s;
+    }
+
+    .toggle-slider::before {
+      position: absolute;
+      content: '';
+      height: 18px;
+      width: 18px;
+      left: 2px;
+      bottom: 2px;
+      background-color: white;
+      border-radius: 50%;
+      transition: 0.2s;
+    }
+
+    .toggle-switch input:checked + .toggle-slider {
+      background-color: #f59e0b;
+    }
+
+    .toggle-switch input:checked + .toggle-slider::before {
+      transform: translateX(18px);
+    }
   `;
 
   @state() private _baseUrl = '';
@@ -156,11 +226,17 @@ export class KimaiOptions extends LitElement {
   @state() private _testing = false;
   @state() private _statusMessage = '';
   @state() private _statusType: 'success' | 'error' | 'info' = 'info';
+  @state() private _debugMode = false;
 
   override async connectedCallback() {
     super.connectedCallback();
     this._baseUrl = (await kimaiBaseUrl.getValue()) ?? '';
     this._apiToken = (await kimaiApiToken.getValue()) ?? '';
+    this._debugMode = (await debugMode.getValue()) ?? false;
+
+    debugMode.watch((value) => {
+      this._debugMode = value;
+    });
   }
 
   private _onBaseUrlInput(e: Event) {
@@ -189,6 +265,19 @@ export class KimaiOptions extends LitElement {
     }
 
     this._saving = false;
+  }
+
+  private async _toggleDebugMode() {
+    const newValue = !this._debugMode;
+    this._debugMode = newValue;
+    await sendMessage({ type: 'SetDebugMode', enabled: newValue });
+    this.dispatchEvent(
+      new CustomEvent('debug-mode-changed', {
+        bubbles: true,
+        composed: true,
+        detail: { enabled: newValue },
+      }),
+    );
   }
 
   private async _testConnection() {
@@ -267,6 +356,17 @@ export class KimaiOptions extends LitElement {
           ${this._statusMessage
             ? html`<div class="status ${this._statusType}">${this._statusMessage}</div>`
             : null}
+
+          <div class="debug-toggle">
+            <div class="debug-toggle-label">
+              <span>Debug Mode</span>
+              <span class="hint"> Enable to edit and test profile CSS selectors locally </span>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" .checked=${this._debugMode} @change=${this._toggleDebugMode} />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
         </div>
       </div>
     `;

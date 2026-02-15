@@ -34,6 +34,11 @@ import {
   cachedActivities,
   activeTimesheet,
   widgetVisible,
+  installedProfiles,
+  profileRepositoryUrl,
+  debugMode,
+  debugProfileYaml,
+  debugMatchDomain,
 } from '~/lib/storage';
 
 describe('Storage definitions', () => {
@@ -70,5 +75,31 @@ describe('Storage definitions', () => {
   it('should define widgetVisible with true default', async () => {
     const value = await widgetVisible.getValue();
     expect(value).toBe(true);
+  });
+
+  it('should define installedProfiles with empty array default', async () => {
+    const value = await installedProfiles.getValue();
+    expect(value).toEqual([]);
+  });
+
+  it('should define profileRepositoryUrl with GitLab URL default', async () => {
+    const value = await profileRepositoryUrl.getValue();
+    expect(value).toContain('gitlab.lakedrops.com');
+    expect(value).toContain('/profiles');
+  });
+
+  it('should define debugMode with false default', async () => {
+    const value = await debugMode.getValue();
+    expect(value).toBe(false);
+  });
+
+  it('should define debugProfileYaml with empty string default', async () => {
+    const value = await debugProfileYaml.getValue();
+    expect(value).toBe('');
+  });
+
+  it('should define debugMatchDomain with empty string default', async () => {
+    const value = await debugMatchDomain.getValue();
+    expect(value).toBe('');
   });
 });

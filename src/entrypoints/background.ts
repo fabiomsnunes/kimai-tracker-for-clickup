@@ -6,6 +6,7 @@
  */
 
 import * as api from '~/lib/api/client';
+import * as profiles from '~/lib/profiles/manager';
 import { activeTimesheet } from '~/lib/storage';
 
 import type { BackgroundMessage, MessageResponseMap } from '~/lib/messages';
@@ -85,6 +86,156 @@ export default defineBackground(() => {
       case 'FindTags':
         return api.findTags(message.name ? { name: message.name } : undefined);
 
+      // -----------------------------------------------------------------------
+      // Profile management
+      // -----------------------------------------------------------------------
+
+      case 'FetchProfileRegistry':
+        try {
+          const registry = await profiles.fetchRegistry();
+          return { data: registry };
+        } catch (err: unknown) {
+          return { error: err instanceof Error ? err.message : 'Failed to fetch registry' };
+        }
+
+      case 'DownloadProfile':
+        try {
+          const installed = await profiles.downloadProfile(message.entry);
+          return { data: installed };
+        } catch (err: unknown) {
+          return { error: err instanceof Error ? err.message : 'Failed to download profile' };
+        }
+
+      case 'RemoveProfile':
+        try {
+          await profiles.removeProfile(message.profileId);
+          return { data: { removed: true } };
+        } catch (err: unknown) {
+          return { error: err instanceof Error ? err.message : 'Failed to remove profile' };
+        }
+
+      case 'ToggleProfile':
+        try {
+          await profiles.toggleProfile(message.profileId, message.enabled);
+          return { data: { toggled: true } };
+        } catch (err: unknown) {
+          return { error: err instanceof Error ? err.message : 'Failed to toggle profile' };
+        }
+
+      case 'AddCustomDomain':
+        try {
+          await profiles.addCustomDomain(message.profileId, message.domain);
+          return { data: { added: true } };
+        } catch (err: unknown) {
+          return { error: err instanceof Error ? err.message : 'Failed to add custom domain' };
+        }
+
+      case 'RemoveCustomDomain':
+        try {
+          await profiles.removeCustomDomain(message.profileId, message.domain);
+          return { data: { removed: true } };
+        } catch (err: unknown) {
+          return {
+            error: err instanceof Error ? err.message : 'Failed to remove custom domain',
+          };
+        }
+
+      case 'GetInstalledProfiles':
+        try {
+          const installed = await profiles.getInstalledProfiles();
+          return { data: installed };
+        } catch (err: unknown) {
+          return {
+            error: err instanceof Error ? err.message : 'Failed to get installed profiles',
+          };
+        }
+
+      case 'CheckProfileUpdates':
+        try {
+          const updatedIds = await profiles.checkForUpdates();
+          return { data: updatedIds };
+        } catch (err: unknown) {
+          return {
+            error: err instanceof Error ? err.message : 'Failed to check for profile updates',
+          };
+        }
+
+      case 'GetProfileForDomain':
+        try {
+          const profile = await profiles.findProfileForDomain(message.hostname);
+          return { data: profile ?? null };
+        } catch (err: unknown) {
+          return {
+            error: err instanceof Error ? err.message : 'Failed to find profile for domain',
+          };
+        }
+
+      // -----------------------------------------------------------------------
+      // Debug mode
+      // -----------------------------------------------------------------------
+
+      case 'GetDebugMode':
+        try {
+          const enabled = await profiles.isDebugMode();
+          return { data: enabled };
+        } catch (err: unknown) {
+          return { error: err instanceof Error ? err.message : 'Failed to get debug mode' };
+        }
+
+      case 'SetDebugMode':
+        try {
+          await profiles.setDebugMode(message.enabled);
+          return { data: { set: true } };
+        } catch (err: unknown) {
+          return { error: err instanceof Error ? err.message : 'Failed to set debug mode' };
+        }
+
+      case 'GetDebugProfile':
+        try {
+          const yaml = await profiles.getDebugProfileYaml();
+          return { data: yaml };
+        } catch (err: unknown) {
+          return { error: err instanceof Error ? err.message : 'Failed to get debug profile' };
+        }
+
+      case 'SaveDebugProfile':
+        try {
+          await profiles.saveDebugProfileYaml(message.yaml);
+          return { data: { saved: true } };
+        } catch (err: unknown) {
+          return { error: err instanceof Error ? err.message : 'Failed to save debug profile' };
+        }
+
+      case 'GetDebugMatchDomain':
+        try {
+          const domain = await profiles.getDebugMatchDomain();
+          return { data: domain };
+        } catch (err: unknown) {
+          return {
+            error: err instanceof Error ? err.message : 'Failed to get debug match domain',
+          };
+        }
+
+      case 'SaveDebugMatchDomain':
+        try {
+          await profiles.saveDebugMatchDomain(message.domain);
+          return { data: { saved: true } };
+        } catch (err: unknown) {
+          return {
+            error: err instanceof Error ? err.message : 'Failed to save debug match domain',
+          };
+        }
+
+      case 'GetProfileForDomainWithDebug':
+        try {
+          const result = await profiles.findProfileForDomainWithDebug(message.hostname);
+          return { data: { profile: result.profile ?? null, isDebug: result.isDebug } };
+        } catch (err: unknown) {
+          return {
+            error: err instanceof Error ? err.message : 'Failed to find profile for domain',
+          };
+        }
+
       default: {
         const _exhaustive: never = message;
         console.error(`${LOG_PREFIX} Unknown message type:`, _exhaustive);
@@ -98,6 +249,8 @@ export default defineBackground(() => {
   // -------------------------------------------------------------------------
 
   browser.alarms.create('checkActiveTimer', { periodInMinutes: 1 });
+  // Check for profile updates every 6 hours
+  browser.alarms.create('checkProfileUpdates', { periodInMinutes: 360 });
 
   browser.alarms.onAlarm.addListener(async (alarm) => {
     if (alarm.name === 'checkActiveTimer') {
@@ -105,6 +258,20 @@ export default defineBackground(() => {
       if (result.data) {
         const active = result.data.length > 0 ? (result.data[0] ?? null) : null;
         await activeTimesheet.setValue(active);
+      }
+    }
+
+    if (alarm.name === 'checkProfileUpdates') {
+      try {
+        const updatedIds = await profiles.checkForUpdates();
+        if (updatedIds.length > 0) {
+          console.log(`${LOG_PREFIX} Auto-updated profiles:`, updatedIds.join(', '));
+        }
+      } catch (err: unknown) {
+        console.error(
+          `${LOG_PREFIX} Failed to check for profile updates:`,
+          err instanceof Error ? err.message : err,
+        );
       }
     }
   });
