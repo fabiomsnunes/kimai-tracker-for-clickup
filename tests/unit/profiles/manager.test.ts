@@ -73,7 +73,7 @@ function makeDefinition(overrides: Partial<ProfileDefinition> = {}): ProfileDefi
     id: 'test-profile',
     name: 'Test Profile',
     platform: 'Test',
-    platformVersion: '1.0',
+    platformVersionMin: '1.0',
     profileVersion: '1.0.0',
     description: 'A test profile.',
     domains: ['test.com'],

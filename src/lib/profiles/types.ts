@@ -25,6 +25,14 @@ export interface ProfileSelectors {
   context?: string;
 
   /**
+   * Informational platform version constraint for this selector set
+   * (e.g. ">=18.0", ">=17.0 <18.0"). Documents which platform version(s)
+   * these selectors are designed for. Not enforced at runtime — the
+   * `isSupported` CSS gate is the actual discriminator.
+   */
+  platformVersion?: string;
+
+  /**
    * If this CSS selector matches any element, the page contains trackable items.
    * This is the "gate" — if it doesn't match, the plugin ignores the page.
    * Each context has its own gate; the matcher uses the first context whose
@@ -81,11 +89,20 @@ export interface ProfileDefinition {
   platform: string;
 
   /**
-   * Minimum platform version this profile is designed for.
-   * The profile does not apply to earlier versions.
+   * Oldest platform version this profile supports.
    * Follows semver-like versioning (e.g., "17.0", "2024.1").
+   *
+   * Backward compatibility: when parsed from YAML, a legacy `platformVersion`
+   * field is mapped to `platformVersionMin` with `platformVersionMax` unset.
    */
-  platformVersion: string;
+  platformVersionMin: string;
+
+  /**
+   * Newest platform version this profile has been tested against.
+   * Optional — if absent, the profile is assumed to work with all versions
+   * from `platformVersionMin` onward.
+   */
+  platformVersionMax?: string;
 
   /** Version of this profile definition itself (for update detection). */
   profileVersion: string;
@@ -150,9 +167,10 @@ export interface ProfileRegistryEntry {
   /** Profile version in the repository. */
   profileVersion: string;
 
-  /** Platform and version target. */
+  /** Platform and version range. */
   platform: string;
-  platformVersion: string;
+  platformVersionMin: string;
+  platformVersionMax?: string;
 
   /** Default domains. */
   domains: string[];

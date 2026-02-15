@@ -39,6 +39,41 @@ function optionalString(obj: Record<string, unknown>, key: string): string | und
 }
 
 // ---------------------------------------------------------------------------
+// Version range parsing — backward-compatible with legacy `platformVersion`
+// ---------------------------------------------------------------------------
+
+/**
+ * Parse platform version range from a YAML object.
+ *
+ * Supports two formats:
+ * - **New**: `platformVersionMin` (required) + `platformVersionMax` (optional)
+ * - **Legacy**: `platformVersion` → mapped to `platformVersionMin`
+ *
+ * At least one of `platformVersionMin` or `platformVersion` must be present.
+ */
+function parseVersionRange(
+  raw: Record<string, unknown>,
+  context: string,
+): { platformVersionMin: string; platformVersionMax: string | undefined } {
+  const versionMin = optionalString(raw, 'platformVersionMin');
+  const versionMax = optionalString(raw, 'platformVersionMax');
+  const legacyVersion = optionalString(raw, 'platformVersion');
+
+  if (versionMin) {
+    return { platformVersionMin: versionMin, platformVersionMax: versionMax };
+  }
+
+  if (legacyVersion) {
+    // Legacy format: single platformVersion → treat as minimum
+    return { platformVersionMin: legacyVersion, platformVersionMax: versionMax };
+  }
+
+  throw new Error(
+    `${context}: either "platformVersionMin" or "platformVersion" must be a non-empty string`,
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Parse selectors
 // ---------------------------------------------------------------------------
 
@@ -52,6 +87,7 @@ function parseSingleSelectorSet(raw: unknown, profileId: string, index?: number)
 
   return {
     context: optionalString(raw, 'context'),
+    platformVersion: optionalString(raw, 'platformVersion'),
     isSupported: requireString(raw, 'isSupported', ctx),
     issueId: requireString(raw, 'issueId', ctx),
     issueTitle: requireString(raw, 'issueTitle', ctx),
@@ -98,9 +134,12 @@ export function parseProfileYaml(yamlContent: string): ProfileDefinition {
   const id = requireString(raw, 'id', 'Profile');
   const name = requireString(raw, 'name', `Profile "${id}"`);
   const platform = requireString(raw, 'platform', `Profile "${id}"`);
-  const platformVersion = requireString(raw, 'platformVersion', `Profile "${id}"`);
   const profileVersion = requireString(raw, 'profileVersion', `Profile "${id}"`);
   const description = requireString(raw, 'description', `Profile "${id}"`);
+
+  // Version range: new schema uses platformVersionMin/platformVersionMax,
+  // legacy schema uses a single platformVersion (mapped to platformVersionMin).
+  const { platformVersionMin, platformVersionMax } = parseVersionRange(raw, `Profile "${id}"`);
 
   if (!isStringArray(raw['domains'])) {
     throw new Error(`Profile "${id}": "domains" must be an array of strings`);
@@ -117,7 +156,8 @@ export function parseProfileYaml(yamlContent: string): ProfileDefinition {
     id,
     name,
     platform,
-    platformVersion,
+    platformVersionMin,
+    platformVersionMax,
     profileVersion,
     description,
     domains,
@@ -148,6 +188,10 @@ export function parseRegistryYaml(yamlContent: string): ProfileRegistryEntry[] {
     }
 
     const id = requireString(entry, 'id', `Registry entry ${String(index)}`);
+    const { platformVersionMin, platformVersionMax } = parseVersionRange(
+      entry,
+      `Registry entry "${id}"`,
+    );
 
     return {
       id,
@@ -155,7 +199,8 @@ export function parseRegistryYaml(yamlContent: string): ProfileRegistryEntry[] {
       description: requireString(entry, 'description', `Registry entry "${id}"`),
       profileVersion: requireString(entry, 'profileVersion', `Registry entry "${id}"`),
       platform: requireString(entry, 'platform', `Registry entry "${id}"`),
-      platformVersion: requireString(entry, 'platformVersion', `Registry entry "${id}"`),
+      platformVersionMin,
+      platformVersionMax,
       domains: isStringArray(entry['domains']) ? entry['domains'] : [],
       filename: requireString(entry, 'filename', `Registry entry "${id}"`),
     };

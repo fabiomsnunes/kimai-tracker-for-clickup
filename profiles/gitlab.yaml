@@ -4,7 +4,7 @@
 id: gitlab
 name: GitLab
 platform: GitLab
-platformVersion: '18.8'
+platformVersionMin: '18.0'
 profileVersion: '1.0.0'
 description: >
   Detects issues on GitLab issue list and detail pages.

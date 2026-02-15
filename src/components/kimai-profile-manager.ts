@@ -425,6 +425,18 @@ export class KimaiProfileManager extends LitElement {
     return this._installedProfiles.some((p) => p.definition.id === profileId);
   }
 
+  /**
+   * Format a platform version range for display.
+   * - Min only: "18.0+"
+   * - Min and max: "16.0 – 18.x"
+   */
+  private _formatVersionRange(min: string, max?: string): string {
+    if (max) {
+      return `${min} – ${max}`;
+    }
+    return `${min}+`;
+  }
+
   private _renderInstalledProfile(profile: InstalledProfile) {
     const { definition } = profile;
     const allDomains = definition.domains;
@@ -458,7 +470,13 @@ export class KimaiProfileManager extends LitElement {
         <div class="profile-description">${definition.description}</div>
 
         <div class="profile-meta">
-          <span>${definition.platform} ${definition.platformVersion}+</span>
+          <span
+            >${definition.platform}
+            ${this._formatVersionRange(
+              definition.platformVersionMin,
+              definition.platformVersionMax,
+            )}</span
+          >
           <span>Updated: ${new Date(profile.lastUpdated).toLocaleDateString()}</span>
         </div>
 
@@ -536,7 +554,10 @@ export class KimaiProfileManager extends LitElement {
         </div>
         <div class="profile-description">${entry.description}</div>
         <div class="profile-meta">
-          <span>${entry.platform} ${entry.platformVersion}+</span>
+          <span
+            >${entry.platform}
+            ${this._formatVersionRange(entry.platformVersionMin, entry.platformVersionMax)}</span
+          >
         </div>
         <div class="profile-domains">
           ${entry.domains.map((d) => html`<span class="domain-tag">${d}</span>`)}

@@ -324,7 +324,10 @@ export class KimaiDebugProfileEditor extends LitElement {
     try {
       const definition = parseProfileYaml(this._yaml);
       this._validationType = 'success';
-      this._validationMessage = `Valid profile: "${definition.name}" (${definition.platform} ${definition.platformVersion}+)`;
+      const versionDisplay = definition.platformVersionMax
+        ? `${definition.platformVersionMin} – ${definition.platformVersionMax}`
+        : `${definition.platformVersionMin}+`;
+      this._validationMessage = `Valid profile: "${definition.name}" (${definition.platform} ${versionDisplay})`;
       const entries: Array<[string, string]> = definition.selectors.flatMap((sel) => {
         const prefix = sel.context ? `[${sel.context}] ` : '';
         const result: Array<[string, string]> = [

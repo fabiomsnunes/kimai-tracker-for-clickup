@@ -4,7 +4,7 @@
 id: github
 name: GitHub
 platform: GitHub
-platformVersion: '2024.1'
+platformVersionMin: '2024.1'
 profileVersion: '1.0.0'
 description: >
   Detects issues on GitHub issue list and detail pages.

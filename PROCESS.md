@@ -1679,3 +1679,155 @@ btn-secondary, etc.).
 - `pnpm format:check` — All files formatted
 - `pnpm test` — 140/140 tests pass (133 existing + 7 new)
 - `pnpm build` — Chrome MV3 build succeeds (274 kB total)
+
+---
+
+## Multi-Version Profile Support (#3)
+
+### Problem
+
+Profiles define CSS selectors for a specific platform's DOM structure, but
+platforms change their markup across major versions. For example, Drupal.org
+migrated from a Drupal 7 layout to a Drupal 10+ (GitLab-based) issue tracker.
+A single set of selectors cannot work across both versions.
+
+The extension needed a way to support multiple platform versions within a
+single profile, so users don't need to manually pick the right profile for
+their platform version.
+
+### Design Decisions
+
+#### Decision 1: Version Range on ProfileDefinition
+
+**Chosen: Replace `platformVersion` (single string) with
+`platformVersionMin` + `platformVersionMax` (range).**
+
+- `platformVersionMin` (required): the oldest platform version this profile
+  has working selectors for.
+- `platformVersionMax` (optional): the newest tested version. If absent,
+  the profile is assumed to work with all versions from min onward.
+- The UI displays this as "7.0 – 11.x" (range) or "18.8+" (min only).
+
+**Why not keep a single string?** A single version is ambiguous: does
+"18.8" mean "only 18.8", "18.8+", or "tested up to 18.8"? Splitting into
+min/max makes the semantics explicit.
+
+#### Decision 2: Optional `platformVersion` on Selector Sets
+
+**Chosen: Add optional `platformVersion` string to `ProfileSelectors`.**
+
+Each selector set can annotate which platform version(s) it targets:
+
+```yaml
+selectors:
+  - context: detail
+    platformVersion: '>=10.0'
+    isSupported: '.modern-view'
+    # ...
+  - context: detail-legacy
+    platformVersion: '>=7.0 <10.0'
+    isSupported: '.legacy-view'
+    # ...
+```
+
+This annotation is **purely informational/documentary**. It is not enforced
+at runtime. The `isSupported` CSS gate remains the actual discriminator —
+different platform versions have different DOM structures, so the gate
+naturally selects the correct selector set without needing version detection.
+
+**Why not enforce version constraints?** Runtime version detection is
+fragile and platform-specific. Each platform would need custom logic to
+determine its version (meta tags, API calls, DOM inspection). The CSS gate
+already serves as a reliable version proxy because DOM structure changes are
+the exact reason different selectors are needed.
+
+#### Decision 3: Backward Compatibility via `parseVersionRange()`
+
+**Chosen: Accept both old `platformVersion` and new `platformVersionMin`
+fields, with `platformVersionMin` taking precedence.**
+
+The parser function `parseVersionRange()` handles three cases:
+
+1. New format: `platformVersionMin` present → use it, optionally with
+   `platformVersionMax`
+2. Legacy format: only `platformVersion` present → map to
+   `platformVersionMin`
+3. Both present: `platformVersionMin` wins (explicit new format takes
+   precedence)
+4. Neither present: throw an error
+
+This ensures:
+
+- Existing YAML files using `platformVersion` continue to parse correctly
+- Profiles downloaded from older registry versions still work
+- No migration step needed for users with installed profiles
+
+### What Was Changed
+
+#### Type Changes (`src/lib/profiles/types.ts`)
+
+| Before                                         | After                                                                                                  |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `ProfileDefinition.platformVersion: string`    | `ProfileDefinition.platformVersionMin: string` + `ProfileDefinition.platformVersionMax?: string`       |
+| `ProfileRegistryEntry.platformVersion: string` | `ProfileRegistryEntry.platformVersionMin: string` + `ProfileRegistryEntry.platformVersionMax?: string` |
+| —                                              | `ProfileSelectors.platformVersion?: string` (new optional field)                                       |
+
+#### Parser Changes (`src/lib/profiles/parser.ts`)
+
+- Added `parseVersionRange()` helper for backward-compatible version parsing
+- Updated `parseProfileYaml()` to use `parseVersionRange()`
+- Updated `parseRegistryYaml()` to use `parseVersionRange()`
+- Updated `parseSingleSelectorSet()` to extract optional `platformVersion`
+
+#### UI Changes
+
+| Component                       | Change                                                               |
+| ------------------------------- | -------------------------------------------------------------------- |
+| `kimai-profile-manager.ts`      | Version display: "18.8+" or "7.0 – 11.x" via `_formatVersionRange()` |
+| `kimai-debug-profile-editor.ts` | Validation message shows version range                               |
+
+#### Profile YAML Updates
+
+| File                     | Change                                                                                                                                                                                   |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `profiles/registry.yaml` | `platformVersion` → `platformVersionMin`, Drupal adds `platformVersionMax: '11.x'`                                                                                                       |
+| `profiles/gitlab.yaml`   | `platformVersion` → `platformVersionMin`                                                                                                                                                 |
+| `profiles/github.yaml`   | `platformVersion` → `platformVersionMin`                                                                                                                                                 |
+| `profiles/jira.yaml`     | `platformVersion` → `platformVersionMin`                                                                                                                                                 |
+| `profiles/drupal.yaml`   | Full rewrite: `platformVersionMin: '7.0'`, `platformVersionMax: '11.x'`, 4 selector sets with `platformVersion` annotations (detail + list for v10+, detail-legacy + list-legacy for v7) |
+
+#### Test Changes
+
+9 new tests:
+
+- `parseProfileYaml`: legacy→min mapping, new min field, min+max, min
+  takes precedence over legacy, missing version throws, selector-level
+  platformVersion, mixed selectors with/without platformVersion
+- `parseRegistryYaml`: new version range fields, legacy mapping
+
+### How Multi-Version Profiles Work (End to End)
+
+1. **Profile author** writes a YAML file with multiple selector sets,
+   each targeting a different platform version via distinct `isSupported`
+   gates and annotated with `platformVersion` for documentation.
+
+2. **Parser** accepts both legacy `platformVersion` and new
+   `platformVersionMin`/`platformVersionMax`. Selector-level
+   `platformVersion` is parsed as metadata.
+
+3. **Matcher** tries selector sets in order (unchanged behavior). The
+   first context whose `isSupported` gate matches the page DOM is used.
+   Modern platform pages match modern selectors; legacy pages match
+   legacy selectors. No version detection needed.
+
+4. **UI** displays the version range: "Drupal 7.0 – 11.x" or
+   "GitLab 18.8+". Profile authors can annotate each selector set for
+   clarity.
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test` — 149/149 tests pass (140 existing + 9 new)
+- `pnpm build` — Chrome MV3 build succeeds (275 kB total)

@@ -4,7 +4,7 @@
 id: jira
 name: Jira Cloud
 platform: Jira
-platformVersion: '9.0'
+platformVersionMin: '9.0'
 profileVersion: '1.0.0'
 description: >
   Detects issues on Jira Cloud board views and issue detail pages.
