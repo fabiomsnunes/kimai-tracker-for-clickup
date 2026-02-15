@@ -1241,3 +1241,79 @@ one-element array.
 - `pnpm format:check` — All files formatted
 - `pnpm test` — 111/111 tests pass (105 existing + 6 new)
 - `pnpm build:firefox` — successful
+
+---
+
+## 2026-02-15 — List View Debugging & Debug/Non-Debug Parity
+
+### Problem
+
+List view on GitLab issue pages found 0 trackable items in non-debug mode,
+even though debug mode showed all selectors matching correctly.
+
+### Root Cause 1: Wrong `itemContainer` selector
+
+The GitLab list profile used `[data-testid="issuable-card-link-overlay"]` as
+`itemContainer`. This element is an empty `<a>` overlay (0 children, absolutely
+positioned) used for click handling. The actual `issueId` and `issueTitle`
+elements are **siblings** of the overlay, not descendants.
+
+**Fix:** Changed `itemContainer` to `[data-testid="issuable-container"]`, which
+is the `<li>` wrapping the entire card (overlay + content).
+
+### Root Cause 2: Non-debug mode had no `waitForSelector`
+
+Debug mode waited for the gate element + 500ms before scanning. Non-debug mode
+called `runScan` immediately, racing against SPA rendering.
+
+**Fix:** Added the same `waitForSelector` + 500ms delay to the non-debug path.
+Deduplicated the gate-waiting code — both paths now share the same sequence.
+
+### Root Cause 3: Debug overlays gave false positives
+
+`applyDebugOverlays` queried each selector independently against `document`
+(raw `deepQuerySelectorAll`). This is different from how `matchPage()` works,
+which finds `itemContainer` elements first and then searches for `issueId` /
+`issueTitle` **within** each container. When the container was wrong (the empty
+overlay `<a>`), debug overlays still showed matches (because the selectors do
+exist on the page globally), but `matchPage()` correctly found nothing inside
+the containers.
+
+**Fix:** `applyDebugOverlays` now receives the `matchPage()` result directly
+and logs it alongside the raw selector overlays. The console output clearly
+shows:
+
+1. Raw selector match counts per context (what each selector finds globally)
+2. `matchPage()` result (what the matcher actually extracted)
+3. A warning if `matchPage()` returns null despite raw selectors finding elements
+
+This ensures debug mode and non-debug mode use identical matching logic, making
+discrepancies between "selectors match" and "items extracted" immediately visible.
+
+### Changes
+
+**`profiles/gitlab.yaml`:**
+
+- List context `itemContainer` changed from `issuable-card-link-overlay` to
+  `issuable-container`
+
+**`content.ts`:**
+
+- Non-debug path now uses `waitForSelector` + 500ms delay (same as debug)
+- Deduplicated gate-waiting code (shared by both paths)
+- `applyDebugOverlays` signature changed from `(profile, items[])` to
+  `(profile, matchResult | null)` — receives full `matchPage()` result
+- Debug console output now shows both raw selector counts and `matchPage()`
+  results, with a warning when they diverge
+- Removed temporary diagnostic `console.log` statements
+
+**`matcher.ts`:**
+
+- Removed temporary diagnostic logging from multi-item container scanning
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test` — 112/112 tests pass

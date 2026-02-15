@@ -14,9 +14,18 @@ domains:
   - github.com
 
 selectors:
-  # Issue list items or single issue detail page
-  isSupported: "[data-testid='issue-title'], .js-issue-title"
-  issueId: '.opened-by .issue-number, .gh-header-number'
-  issueTitle: "[data-testid='issue-title'] a, .js-issue-title"
-  itemContainer: '.js-issue-row, .gh-header-show'
-  widgetAnchor: '.flex-auto, .gh-header-actions'
+  # Detail view — single issue page
+  - context: detail
+    isSupported: '[data-testid="issue-title"]'
+    issueId: 'react-app[initial-path]'
+    issueTitle: '[data-testid="issue-title"]'
+    itemContainer: '[data-testid="issue-viewer-container"]'
+    widgetAnchor: 'react-app[initial-path]'
+
+  # List view
+  - context: list
+    isSupported: '[data-listview-component="items-list"]'
+    issueId: '[data-testid="list-row-repo-name-and-number"]'
+    issueTitle: 'h3'
+    itemContainer: '[data-listview-component="items-list"] li'
+    widgetAnchor: 'h3'

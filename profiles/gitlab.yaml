@@ -5,7 +5,7 @@ id: gitlab
 name: GitLab
 platform: GitLab
 platformVersion: '18.8'
-profileVersion: '2.0.0'
+profileVersion: '1.0.0'
 description: >
   Detects issues on GitLab issue list and detail pages.
   Extracts issue IDs and titles for time tracking.

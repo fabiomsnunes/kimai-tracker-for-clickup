@@ -14,8 +14,18 @@ domains:
   - atlassian.net
 
 selectors:
-  # Board card or issue detail view
-  isSupported: "[data-testid='issue.views.issue-base.foundation.summary.heading'], [data-testid='software-board.board-container']"
-  issueId: "[data-testid='issue.views.issue-base.foundation.breadcrumbs.current-issue.item'] span, [data-testid='platform-board-kit.ui.card.card'] [data-testid='platform-card.ui.link']"
-  issueTitle: "[data-testid='issue.views.issue-base.foundation.summary.heading'], [data-testid='platform-board-kit.ui.card.card'] [data-testid='platform-card.common.ui.title']"
-  itemContainer: "[data-testid='issue.views.issue-base.foundation.summary.heading'], [data-testid='platform-board-kit.ui.card.card']"
+  # Detail view — single issue page
+  - context: detail
+    isSupported: '[data-testid="issue.views.issue-base.foundation.summary.heading"]'
+    issueId: '[data-testid="issue.views.issue-base.foundation.breadcrumbs.current-issue.item"] span'
+    issueTitle: '[data-testid="issue.views.issue-base.foundation.summary.heading"]'
+    itemContainer: '[data-testid="issue.views.issue-base.foundation.summary.heading"]'
+    widgetAnchor: '[data-testid="issue.views.issue-base.foundation.summary.heading"]'
+
+  # List view
+  - context: list
+    isSupported: '[data-testid="software-board.board-container"]'
+    issueId: '[data-testid="platform-board-kit.ui.card.card"] [data-testid="platform-card.ui.link"]'
+    issueTitle: '[data-testid="platform-board-kit.ui.card.card"] [data-testid="platform-card.common.ui.title"]'
+    itemContainer: '[data-testid="platform-board-kit.ui.card.card"]'
+    widgetAnchor: '[data-testid="platform-board-kit.ui.card.card"] [data-testid="platform-card.common.ui.title"]'

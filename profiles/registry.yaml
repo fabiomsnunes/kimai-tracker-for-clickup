@@ -8,7 +8,7 @@ profiles:
     description: 'Detects issues on GitLab issue list and detail pages.'
     profileVersion: '1.0.0'
     platform: GitLab
-    platformVersion: '17.0'
+    platformVersion: '18.8'
     domains:
       - gitlab.com
     filename: gitlab.yaml
@@ -32,3 +32,14 @@ profiles:
     domains:
       - atlassian.net
     filename: jira.yaml
+
+  - id: drupal
+    name: Drupal
+    description: 'Detects issues on Drupal issue list and detail pages.'
+    profileVersion: '1.0.0'
+    platform: Drupal
+    platformVersion: '7.0'
+    domains:
+      - drupal.org
+      - www.drupal.org
+    filename: drupal.yaml

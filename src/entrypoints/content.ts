@@ -22,7 +22,7 @@ import '~/components/kimai-widget';
 import { sendMessage } from '~/lib/messages';
 import { matchPage, deepQuerySelectorAll } from '~/lib/profiles/matcher';
 import { activeTimesheet } from '~/lib/storage';
-import type { InstalledProfile, PageMatchItem } from '~/lib/profiles/types';
+import type { InstalledProfile, PageMatchItem, PageMatchResult } from '~/lib/profiles/types';
 
 const LOG_PREFIX = '[kimai-bp:content]';
 
@@ -119,17 +119,16 @@ async function injectProfileWidgets(
   profile: InstalledProfile,
   isDebug: boolean,
 ): Promise<void> {
+  // Wait for the gate element before scanning. SPA pages (GitLab) may not
+  // have rendered items yet when the content script first runs.
+  const gateSelectors = profile.definition.selectors.map((s) => s.isSupported).join(',');
+  await waitForSelector(ctx, gateSelectors);
+  // Extra delay for SPA rendering of child elements (issueId, issueTitle, etc.)
+  await new Promise((r) => setTimeout(r, 500));
+
   if (isDebug) {
-    // Debug mode: wait for the page to be ready (SPA may not have rendered yet),
-    // then do a single scan. No MutationObserver for re-scans — overlays modify
+    // Debug mode: one-shot scan. No MutationObserver — overlays modify
     // the DOM which would cause an infinite loop.
-    //
-    // Wait for the gate element, then an extra 500ms for the SPA to finish
-    // rendering the remaining elements (issueId, issueTitle, etc.).
-    // Wait for any context's gate element to appear
-    const gateSelectors = profile.definition.selectors.map((s) => s.isSupported).join(',');
-    await waitForSelector(ctx, gateSelectors);
-    await new Promise((r) => setTimeout(r, 500));
     runScan(profile, isDebug, null);
     ctx.onInvalidated(() => {
       removeDebugOverlays();
@@ -156,7 +155,7 @@ async function injectProfileWidgets(
     });
   };
 
-  // Initial scan (non-debug)
+  // Initial scan (non-debug) — DOM should be ready after waitForSelector + delay
   runScan(profile, isDebug, observer);
 
   // Re-scan on SPA navigation (WXT's location change event)
@@ -201,7 +200,7 @@ function runScan(
   if (isDebug) {
     // Debug mode: show visual overlays only — no track buttons.
     // Injecting Lit components during rapid re-scans causes lifecycle errors.
-    applyDebugOverlays(profile, matchResult?.items ?? []);
+    applyDebugOverlays(profile, matchResult);
     return;
   }
 
@@ -472,21 +471,27 @@ function getOverlayContainer(): HTMLElement {
 /**
  * Apply debug overlays for all selector contexts in a profile.
  *
- * Each context's selectors are highlighted. The label includes the context
- * name so the user can see which selectors belong to which context.
+ * Shows two layers of information:
+ * 1. **Raw selector highlights** — every element matching each selector,
+ *    queried independently against the whole document. Useful for verifying
+ *    that selectors target the right elements.
+ * 2. **matchPage() results** — the actual items the matcher found using
+ *    the container-scoped extraction logic. This is what non-debug mode
+ *    uses to inject track buttons.
+ *
+ * If there's a discrepancy (raw selectors find elements but matchPage()
+ * finds fewer/no items), it's logged as a warning so profile authors can
+ * spot structural issues (e.g. issueId not being a descendant of
+ * itemContainer).
  */
-function applyDebugOverlays(profile: InstalledProfile, items: PageMatchItem[]): void {
+function applyDebugOverlays(profile: InstalledProfile, matchResult: PageMatchResult | null): void {
   removeDebugOverlays();
-
-  // Dump full profile definition so the user can verify selectors in the console
-  console.log(
-    `${LOG_PREFIX} [DEBUG] Profile definition:`,
-    JSON.stringify(profile.definition, null, 2),
-  );
 
   const { selectors: contexts } = profile.definition;
   const styleRules: string[] = [];
   const overlayContainer = getOverlayContainer();
+
+  // --- Layer 1: Raw selector highlights (per-context) ---
 
   for (const selectors of contexts) {
     const ctxLabel = selectors.context ?? 'default';
@@ -504,6 +509,8 @@ function applyDebugOverlays(profile: InstalledProfile, items: PageMatchItem[]): 
       selectorTypes.push({ selector: selectors.widgetAnchor, type: 'widgetAnchor' });
     }
 
+    const rawCounts: Record<string, number> = {};
+
     for (const { selector, type } of selectorTypes) {
       const colors = DEBUG_COLORS[type];
       if (!colors) continue;
@@ -513,6 +520,7 @@ function applyDebugOverlays(profile: InstalledProfile, items: PageMatchItem[]): 
 
       try {
         const elements = deepQuerySelectorAll(document, selector);
+        rawCounts[type] = elements.length;
 
         for (const el of elements) {
           el.setAttribute(DEBUG_OVERLAY_ATTR, attrValue);
@@ -543,26 +551,18 @@ function applyDebugOverlays(profile: InstalledProfile, items: PageMatchItem[]): 
           overlayContainer.appendChild(label);
         }
       } catch {
+        rawCounts[type] = 0;
         console.warn(
           `${LOG_PREFIX} [DEBUG] Invalid CSS selector for "${ctxLabel}:${type}": ${selector}`,
         );
       }
     }
 
-    // Log per-context summary
-    const countSafe = (sel: string) => {
-      try {
-        return deepQuerySelectorAll(document, sel).length;
-      } catch {
-        return 0;
-      }
-    };
-    console.log(
-      `${LOG_PREFIX} [DEBUG] Context "${ctxLabel}" — ` +
-        `isSupported: ${String(countSafe(selectors.isSupported))}, ` +
-        `issueId: ${String(countSafe(selectors.issueId))}, ` +
-        `issueTitle: ${String(countSafe(selectors.issueTitle))}`,
-    );
+    // Log per-context raw selector summary
+    const parts = Object.entries(rawCounts)
+      .map(([type, count]) => `${type}: ${String(count)}`)
+      .join(', ');
+    console.log(`${LOG_PREFIX} [DEBUG] Context "${ctxLabel}" raw selectors — ${parts}`);
   }
 
   // Inject the style tag
@@ -571,7 +571,25 @@ function applyDebugOverlays(profile: InstalledProfile, items: PageMatchItem[]): 
   style.textContent = styleRules.join('\n');
   document.head.appendChild(style);
 
-  console.log(`${LOG_PREFIX} [DEBUG] Overlay applied — items matched: ${String(items.length)}`);
+  // --- Layer 2: matchPage() results (same logic as non-debug mode) ---
+
+  const matchedCount = matchResult?.items.length ?? 0;
+  const matchedContext = matchResult?.context ?? 'none';
+
+  if (matchResult) {
+    console.log(
+      `${LOG_PREFIX} [DEBUG] matchPage() result: context="${matchedContext}", ` +
+        `${String(matchedCount)} item(s) found`,
+    );
+    for (const item of matchResult.items) {
+      console.log(`${LOG_PREFIX} [DEBUG]   item: id="${item.issueId}", title="${item.issueTitle}"`);
+    }
+  } else {
+    console.warn(
+      `${LOG_PREFIX} [DEBUG] matchPage() returned null — no items would be tracked. ` +
+        `Check that issueId/issueTitle elements are descendants of itemContainer.`,
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------

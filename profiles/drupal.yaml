@@ -1,0 +1,32 @@
+# Drupal Issue Tracker Profile
+# Supports Drupal issue list and detail pages on legacy platform.
+
+id: drupal
+name: Drupal
+platform: Drupal
+platformVersion: '7.0'
+profileVersion: '1.0.0'
+description: >
+  Detects issues on Drupal issue list and detail pages.
+  Extracts issue IDs and titles for time tracking.
+
+domains:
+  - drupal.org
+  - www.drupal.org
+
+selectors:
+  # Detail view — single issue page (work item / new UI)
+  - context: detail
+    isSupported: ''
+    issueId: ''
+    issueTitle: ''
+    itemContainer: ''
+    widgetAnchor: ''
+
+  # List view — issue board / list (classic issuable UI)
+  - context: list
+    isSupported: ''
+    issueId: ''
+    issueTitle: ''
+    itemContainer: ''
+    widgetAnchor: ''
