@@ -24,7 +24,7 @@ selectors:
 
   # List view — issue board / list (classic issuable UI)
   - context: list
-    isSupported: '.issuable-list'
+    isSupported: '.work-item-router-view'
     issueId: '[data-testid="issuable-reference"]'
     issueTitle: '[data-testid="issuable-title"]'
     itemContainer: '[data-testid="issuable-card-link-overlay"]'
