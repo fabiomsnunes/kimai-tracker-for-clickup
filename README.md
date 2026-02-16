@@ -16,7 +16,7 @@ Cross-browser extension for [Kimai](https://www.kimai.org/) time-tracking. Injec
 - **URL pattern memory** — remembers which customer/project/activity you used for a given URL scope and pre-fills settings on future visits
 - **Profile auto-updates** — installed platform profiles are checked for updates every 6 hours
 - **Debug mode** — YAML profile editor with live validation and color-coded DOM overlays for profile development
-- **Cross-browser** — Chrome (Manifest V3) and Firefox (Manifest V3, 128.0+)
+- **Cross-browser** — Chrome (Manifest V3) and Firefox (Manifest V3, 145.0+)
 
 ## How It Works
 
@@ -95,7 +95,7 @@ src/
 │   ├── content.ts          # Content script — profile detection, track buttons, floating widget
 │   ├── popup/              # Extension popup — timer controls, task picker
 │   └── options/            # Settings page — connection config, profile & pattern management
-├── components/             # Shared Lit web components
+├── components/             # Vanilla web components (Shadow DOM)
 │   ├── kimai-widget.ts     # Floating overlay (timer + task picker + tags)
 │   ├── kimai-popup.ts      # Popup UI
 │   ├── kimai-timer.ts      # Live elapsed-time display with start/stop
@@ -118,21 +118,24 @@ src/
 ### Key Design Principles
 
 - **Background owns all API calls** — content scripts and popup communicate via typed messages; no direct API calls from page context.
-- **Shadow DOM isolation** — the floating widget and track dialog use Shadow DOM to prevent style conflicts with host pages.
+- **Shadow DOM isolation** — all web components use `attachShadow({ mode: 'open' })` with inline `<style>` elements; the floating widget and track dialog are fully isolated from host page styles.
+- **Zero `innerHTML`** — all DOM is built with `document.createElement()`, `textContent`, and `appendChild()`. No `innerHTML` assignments anywhere in the build output, ensuring AMO validation compliance.
 - **Profile-driven detection** — platform support is defined in downloadable YAML profiles, not hard-coded. New platforms can be supported without a new extension release.
 - **URL pattern memory** — customer/project/activity settings are stored per URL prefix and looked up by walking up the URL path hierarchy.
 
 ## Tech Stack
 
-| Layer               | Technology                                           |
-| ------------------- | ---------------------------------------------------- |
-| Extension framework | [WXT](https://wxt.dev/) (Vite-based, Manifest V3)    |
-| UI framework        | [Lit](https://lit.dev/) (web components, Shadow DOM) |
-| Language            | TypeScript (strict mode)                             |
-| Package manager     | pnpm                                                 |
-| Testing             | Vitest + Playwright                                  |
-| Linting             | ESLint + Prettier                                    |
-| State               | [@wxt-dev/storage](https://wxt.dev/storage)          |
+| Layer               | Technology                                          |
+| ------------------- | --------------------------------------------------- |
+| Extension framework | [WXT](https://wxt.dev/) (Vite-based, Manifest V3)   |
+| UI components       | Vanilla web components (`HTMLElement` + Shadow DOM) |
+| Language            | TypeScript (strict mode)                            |
+| Package manager     | pnpm                                                |
+| Testing             | Vitest + Playwright                                 |
+| Linting             | ESLint + Prettier                                   |
+| State               | [@wxt-dev/storage](https://wxt.dev/storage)         |
+
+> **Note:** The extension was originally built with [Lit](https://lit.dev/) but migrated to vanilla `HTMLElement`-based web components to eliminate all `innerHTML` usage from the build output, which is required for Mozilla Add-ons (AMO) validation compliance.
 
 ## Platform Profiles
 
