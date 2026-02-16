@@ -6,7 +6,9 @@
  */
 
 import { LitElement, html, css } from 'lit';
-import { customElement, state } from 'lit/decorators.js';
+import { state } from 'lit/decorators.js';
+
+import { safeCustomElement } from '~/lib/safe-custom-element';
 
 import type { TaskSelection } from './kimai-task-picker';
 
@@ -15,7 +17,7 @@ import './kimai-timer';
 import './kimai-task-picker';
 import './kimai-tag-input';
 
-@customElement('kimai-widget')
+@safeCustomElement('kimai-widget')
 export class KimaiWidget extends LitElement {
   static styles = css`
     :host {

@@ -6,8 +6,9 @@
  */
 
 import { LitElement, html, css } from 'lit';
-import { customElement, state } from 'lit/decorators.js';
+import { state } from 'lit/decorators.js';
 
+import { safeCustomElement } from '~/lib/safe-custom-element';
 import { sendMessage } from '~/lib/messages';
 
 import type { Customer, Project, Activity } from '~/lib/api/types';
@@ -18,7 +19,7 @@ export interface TaskSelection {
   activityId: number | null;
 }
 
-@customElement('kimai-task-picker')
+@safeCustomElement('kimai-task-picker')
 export class KimaiTaskPicker extends LitElement {
   static styles = css`
     :host {
