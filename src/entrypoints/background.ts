@@ -21,11 +21,23 @@ export default defineBackground(() => {
   // Message handler
   // -------------------------------------------------------------------------
 
-  browser.runtime.onMessage.addListener((message, _sender) => {
-    const msg = message as BackgroundMessage;
-    console.log(`${LOG_PREFIX} Received message:`, msg.type);
-    return handleMessage(msg);
-  });
+  browser.runtime.onMessage.addListener(
+    (message: unknown, _sender: unknown, sendResponse: (response: unknown) => void) => {
+      const msg = message as BackgroundMessage;
+      console.log(`${LOG_PREFIX} Received message:`, msg.type);
+      handleMessage(msg)
+        .then(sendResponse)
+        .catch((err: unknown) => {
+          console.error(`${LOG_PREFIX} Unhandled error in message handler:`, err);
+          sendResponse({ error: err instanceof Error ? err.message : 'Unknown error' });
+        });
+      // Return true to indicate we will call sendResponse asynchronously.
+      // This is required for Chrome's chrome.runtime.onMessage API which
+      // does not support returning a Promise from the listener (unlike the
+      // Firefox WebExtension polyfill).
+      return true;
+    },
+  );
 
   async function handleMessage(
     message: BackgroundMessage,

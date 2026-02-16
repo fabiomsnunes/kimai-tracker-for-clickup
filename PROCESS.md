@@ -2154,3 +2154,110 @@ and (26, 30). At 80%: (20.8, -24) and (20.8, 24) → endpoints
 
 - PNGs generated via `node scripts/generate-icons.mjs`
 - All four sizes (16, 32, 48, 128) visually verified — K and clock legible
+
+---
+
+## 2026-02-16 — Fix: Chrome Message Passing — Connection Test & Profile Loading Broken
+
+### Problem
+
+On Chromium (Linux, dev mode install from source), the extension settings page
+could not test the Kimai connection or load profiles from the registry. All
+features requiring background ↔ options page communication silently failed.
+The extension installed fine and the settings UI rendered correctly.
+
+### Root Cause
+
+**`chrome.runtime.onMessage.addListener` does not support returning a Promise
+from the listener callback.**
+
+WXT's `@wxt-dev/browser` package (v0.1.36) exports:
+
+```js
+export const browser = globalThis.browser?.runtime?.id ? globalThis.browser : globalThis.chrome;
+```
+
+On Chromium, `globalThis.browser` is undefined (no WebExtension polyfill is
+bundled), so all API calls go through `globalThis.chrome`. The Chrome
+`chrome.runtime.onMessage` API requires the listener to:
+
+1. Return the literal boolean `true` to indicate an async response
+2. Call the `sendResponse` callback with the result
+
+The original code returned the Promise from `handleMessage(msg)` directly:
+
+```typescript
+browser.runtime.onMessage.addListener((message, _sender) => {
+  const msg = message as BackgroundMessage;
+  return handleMessage(msg); // Returns a Promise — Chrome ignores this
+});
+```
+
+In Firefox with the WebExtension polyfill (`globalThis.browser`), returning a
+Promise from the listener works correctly. But on Chrome, the Promise return
+is silently ignored. `chrome.runtime.sendMessage()` resolves immediately with
+`undefined`, and the caller (options page) gets `undefined` instead of the
+API response.
+
+When the options page then checks `result.error`, it either throws a TypeError
+(cannot read property of undefined) or treats it as a falsy success — either
+way, the user sees no meaningful response.
+
+### Investigation
+
+1. Confirmed `@wxt-dev/browser` has no webextension-polyfill — it's a thin
+   shim that picks `globalThis.browser` or `globalThis.chrome`.
+2. Verified the built `background.js` uses `ce.runtime.onMessage.addListener`
+   where `ce` resolves to `globalThis.chrome` on Chromium.
+3. Confirmed no `sendResponse` callback usage anywhere in the built output.
+4. The same code works on Firefox because Firefox natively supports the
+   `browser.*` namespace with Promise-returning listeners.
+
+### Fix (`src/entrypoints/background.ts`)
+
+Changed the `onMessage` listener to use the `sendResponse` callback pattern
+compatible with both Chrome and Firefox:
+
+```typescript
+browser.runtime.onMessage.addListener(
+  (message: unknown, _sender: unknown, sendResponse: (response: unknown) => void) => {
+    const msg = message as BackgroundMessage;
+    handleMessage(msg)
+      .then(sendResponse)
+      .catch((err: unknown) => {
+        sendResponse({ error: err instanceof Error ? err.message : 'Unknown error' });
+      });
+    return true; // Keep message channel open for async response
+  },
+);
+```
+
+Key changes:
+
+- **`sendResponse` callback**: The third parameter of the listener. Called with
+  the result when the async `handleMessage()` Promise resolves.
+- **`return true`**: Tells Chrome to keep the message channel open until
+  `sendResponse` is called. Without this, Chrome closes the channel immediately
+  and the sender gets `undefined`.
+- **`.catch()` handler**: Ensures `sendResponse` is always called, even if
+  `handleMessage` throws an unhandled error. Returns an `ApiResult`-shaped
+  error object so the caller's error handling works uniformly.
+
+This pattern is compatible with both Chrome (`chrome.runtime.onMessage`) and
+Firefox (`browser.runtime.onMessage`). Firefox supports both the Promise-return
+and sendResponse patterns, so no Firefox regression.
+
+### Why This Wasn't Caught Earlier
+
+The extension was primarily developed and tested on Firefox (see earlier
+PROCESS.md entries about Firefox-specific fixes). Firefox's native `browser.*`
+API supports Promise returns from `onMessage` listeners, masking the Chrome
+incompatibility. The first Chrome test revealed the issue.
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm test:unit` — 149/149 tests pass
+- `pnpm build:chrome` — successful (283 kB total)
+- Built output verified: listener takes 3 params, calls `sendResponse`, returns `true`
