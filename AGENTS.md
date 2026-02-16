@@ -7,6 +7,20 @@ Instructions for AI coding agents operating in this repository.
 Document every decision, every iteration, every dead end in the file PROCESS.md.
 This is mandatory for all work in this repository — no exceptions.
 
+## GitLab Skill (Mandatory)
+
+This repository is hosted on GitLab. **Always load the `gitlab-skill`** before performing any task that involves GitLab functionality. This includes but is not limited to:
+
+- Viewing, creating, or editing **issues** and merge requests
+- Configuring or debugging **CI/CD pipelines** (`.gitlab-ci.yml`)
+- Working with **repository settings**, branches, or tags
+- Running or inspecting **pipeline jobs** and their logs
+- Writing **GitLab Flavored Markdown** (GLFM) for issues, MRs, or wiki pages
+- Creating or modifying **releases**
+- Any interaction with the GitLab API or `glab`/`gh` CLI for this repository
+
+Load the skill first, then follow its instructions for the task at hand. No exceptions.
+
 ## Project Overview
 
 Cross-browser extension (Chrome + Firefox) for Kimai time-tracking. Built with WXT + Lit + TypeScript.
@@ -102,7 +116,9 @@ import { customElement, property, state } from 'lit/decorators.js';
 @customElement('kimai-timer')
 export class KimaiTimer extends LitElement {
   static styles = css`
-    :host { display: block; }
+    :host {
+      display: block;
+    }
   `;
 
   @property({ type: Number }) timesheetId?: number;
@@ -120,18 +136,18 @@ export class KimaiTimer extends LitElement {
 
 ### Naming Conventions
 
-| Entity | Convention | Example |
-|---|---|---|
-| Custom elements | `kimai-` prefix, kebab-case | `kimai-timer`, `kimai-task-picker` |
-| Component classes | PascalCase | `KimaiTimer`, `KimaiTaskPicker` |
-| Component files | kebab-case matching element name | `kimai-timer.ts` |
-| Interfaces/Types | PascalCase, no `I` prefix | `TimesheetEntry`, `ProjectData` |
-| Private properties | Underscore prefix | `_elapsed`, `_handleClick` |
-| Private methods | Underscore prefix | `_formatTime()`, `_fetchData()` |
-| Constants | UPPER_SNAKE_CASE | `MAX_RECENT_ENTRIES`, `API_TIMEOUT_MS` |
-| Storage keys | camelCase | `kimaiBaseUrl`, `activeTimesheet` |
-| Message types | PascalCase action verbs | `StartTimer`, `StopTimer`, `FetchProjects` |
-| Test files | `*.test.ts` alongside or mirroring src/ | `kimai-timer.test.ts` |
+| Entity             | Convention                              | Example                                    |
+| ------------------ | --------------------------------------- | ------------------------------------------ |
+| Custom elements    | `kimai-` prefix, kebab-case             | `kimai-timer`, `kimai-task-picker`         |
+| Component classes  | PascalCase                              | `KimaiTimer`, `KimaiTaskPicker`            |
+| Component files    | kebab-case matching element name        | `kimai-timer.ts`                           |
+| Interfaces/Types   | PascalCase, no `I` prefix               | `TimesheetEntry`, `ProjectData`            |
+| Private properties | Underscore prefix                       | `_elapsed`, `_handleClick`                 |
+| Private methods    | Underscore prefix                       | `_formatTime()`, `_fetchData()`            |
+| Constants          | UPPER_SNAKE_CASE                        | `MAX_RECENT_ENTRIES`, `API_TIMEOUT_MS`     |
+| Storage keys       | camelCase                               | `kimaiBaseUrl`, `activeTimesheet`          |
+| Message types      | PascalCase action verbs                 | `StartTimer`, `StopTimer`, `FetchProjects` |
+| Test files         | `*.test.ts` alongside or mirroring src/ | `kimai-timer.test.ts`                      |
 
 ### Imports
 
