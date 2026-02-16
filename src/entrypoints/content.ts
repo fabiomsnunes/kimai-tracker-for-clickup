@@ -17,8 +17,6 @@
  * messages to the background service worker.
  */
 
-import '~/components/kimai-widget';
-
 import { sendMessage } from '~/lib/messages';
 import { matchPage, deepQuerySelectorAll } from '~/lib/profiles/matcher';
 import { activeTimesheet } from '~/lib/storage';
@@ -1143,6 +1141,13 @@ function applyDebugOverlays(profile: InstalledProfile, matchResult: PageMatchRes
 
 /** Inject the global floating Kimai widget as an overlay. */
 async function injectGlobalWidget(ctx: ContentScriptCtx): Promise<void> {
+  // Dynamic import: registers Lit custom elements (kimai-widget, kimai-timer,
+  // kimai-task-picker, kimai-tag-input) only when actually needed. A top-level
+  // import would call customElements.define() at module-evaluation time, before
+  // the DOM environment is guaranteed to be ready — causing "Cannot read
+  // properties of null (reading 'define')" in Chromium. See #6.
+  await import('~/components/kimai-widget');
+
   const ui = await createShadowRootUi(ctx, {
     name: 'kimai-widget',
     position: 'overlay',

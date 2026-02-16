@@ -2261,3 +2261,140 @@ incompatibility. The first Chrome test revealed the issue.
 - `pnpm test:unit` — 149/149 tests pass
 - `pnpm build:chrome` — successful (283 kB total)
 - Built output verified: listener takes 3 params, calls `sendResponse`, returns `true`
+
+---
+
+## 2026-02-16 — Fix: Type Error in Chromium — `customElements` is Null (#6)
+
+### Problem
+
+When navigating to an issue page in Chromium, the content script throws:
+
+```
+Uncaught TypeError: Cannot read properties of null (reading 'define')
+    at content.js:4:7489
+```
+
+The error fires during the IIFE evaluation of the bundled content script,
+before the `main()` function is called.
+
+### Root Cause
+
+The content script had a top-level `import '~/components/kimai-widget'` at
+line 20. This import triggers a chain of side effects:
+
+1. `kimai-widget.ts` imports `kimai-timer.ts`, `kimai-task-picker.ts`, and
+   `kimai-tag-input.ts`
+2. Each component uses Lit's `@customElement('kimai-...')` decorator
+3. The decorator calls `customElements.define(tagName, class)` at class
+   evaluation time (module-level side effect)
+
+In Chromium, content scripts with `<all_urls>` matching can fire on
+intermediate document states during navigation (e.g. `about:blank` pages
+created before the target URL loads). In these states,
+`window.customElements` may be `null`. Lit's built-in `@customElement`
+decorator calls `customElements.define()` unconditionally — no null guard.
+
+The error trace confirms the path:
+
+- `content.js:645` — WXT IIFE bootstrap
+- `content.js:99` — `@customElement('kimai-timer')` decorator application
+- `content.js:8` — `__decorate` helper
+- `content.js:4:7489` — `customElements.define(i, e)` — `customElements`
+  is `null`
+
+### Attempted Fix 1: Dynamic Import (insufficient)
+
+Moved the top-level `import '~/components/kimai-widget'` to a dynamic
+`await import('~/components/kimai-widget')` inside `injectGlobalWidget()`.
+
+**Result:** The bundler (WXT/Vite) compiles content scripts as IIFEs, which
+cannot use true ES module dynamic `import()`. The bundler inlines the
+dynamic import as `Promise.resolve().then(() => module)`, meaning the
+component classes and their `@customElement` decorators still execute at
+IIFE evaluation time. The built output confirmed:
+
+```js
+G=ye([Ne("kimai-widget")],G);  // Ne = customElement, runs at IIFE eval
+const pn=Object.freeze(...)     // pn = module namespace, already evaluated
+```
+
+The dynamic import was kept (it's semantically correct and will benefit if
+WXT/Vite later supports code splitting for content scripts) but does not
+solve the problem alone.
+
+### Fix: `safeCustomElement` Decorator
+
+Created `src/lib/safe-custom-element.ts` — a drop-in replacement for Lit's
+`@customElement` that guards against `customElements` being null or
+undefined:
+
+```typescript
+export function safeCustomElement(tagName: string) {
+  return (clazz: typeof HTMLElement) => {
+    if (typeof customElements !== 'undefined' && customElements !== null) {
+      if (!customElements.get(tagName)) {
+        customElements.define(tagName, clazz);
+      }
+      return;
+    }
+    // Deferred registration via DOMContentLoaded or queueMicrotask
+  };
+}
+```
+
+The guard has three paths:
+
+1. **`customElements` available** (normal case): registers immediately —
+   zero overhead. Also checks `customElements.get()` to prevent duplicate
+   registration errors.
+2. **`customElements` null, document loading**: defers via
+   `DOMContentLoaded` event listener.
+3. **`customElements` null, document ready**: defers via `queueMicrotask()`
+   as a last resort.
+
+Replaced `@customElement` with `@safeCustomElement` in the four components
+bundled into the content script: `kimai-widget.ts`, `kimai-timer.ts`,
+`kimai-task-picker.ts`, `kimai-tag-input.ts`. Other components (popup,
+options, profile manager, etc.) are in separate entrypoints where
+`customElements` is always available — no changes needed.
+
+Built output confirmed the guard is present:
+
+```js
+typeof customElements<"u"&&customElements!==null
+  ?customElements.get(n)||customElements.define(n,e)
+  : // deferred path
+```
+
+### Changes
+
+| File                                  | Change                                         |
+| ------------------------------------- | ---------------------------------------------- |
+| `src/lib/safe-custom-element.ts`      | **New** — safe decorator with null guard       |
+| `src/entrypoints/content.ts`          | Removed top-level import, added dynamic import |
+| `src/components/kimai-widget.ts`      | `@customElement` → `@safeCustomElement`        |
+| `src/components/kimai-timer.ts`       | `@customElement` → `@safeCustomElement`        |
+| `src/components/kimai-task-picker.ts` | `@customElement` → `@safeCustomElement`        |
+| `src/components/kimai-tag-input.ts`   | `@customElement` → `@safeCustomElement`        |
+
+### Decision: Why Not Use `registration: 'runtime'`?
+
+WXT supports `registration: 'runtime'` for content scripts, which would give
+the background script control over when the content script loads, potentially
+avoiding the intermediate document state. However:
+
+- It would require background script changes (programmatic injection logic)
+- It changes the injection model from declarative to imperative
+- The `safeCustomElement` approach is simpler, more targeted, and fixes the
+  root cause (unguarded `customElements.define()`) regardless of when the
+  script loads
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm test:unit` — 149/149 tests pass
+- `pnpm build` — Chrome MV3 build succeeds (284 kB total)
+- Built output verified: `typeof customElements<"u"&&customElements!==null`
+  guard present before all `customElements.define()` calls

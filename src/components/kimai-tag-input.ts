@@ -6,11 +6,12 @@
  */
 
 import { LitElement, html, css } from 'lit';
-import { customElement, state, query } from 'lit/decorators.js';
+import { state, query } from 'lit/decorators.js';
 
+import { safeCustomElement } from '~/lib/safe-custom-element';
 import { sendMessage } from '~/lib/messages';
 
-@customElement('kimai-tag-input')
+@safeCustomElement('kimai-tag-input')
 export class KimaiTagInput extends LitElement {
   static styles = css`
     :host {
