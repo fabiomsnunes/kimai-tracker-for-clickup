@@ -2062,3 +2062,95 @@ existing extension UI.
 - `pnpm test` — 149/149 tests pass
 - `pnpm build:chrome` — succeeds, manifest contains correct `icons` field
 - `pnpm build:firefox` — succeeds, manifest contains correct `icons` field
+
+---
+
+## 2026-02-16 — Logo Redesign: K as Clock Hands
+
+### Problem
+
+The previous logo had a "K" letter placed in the bottom-right corner of the
+clock face as a plain `<text>` element. The clock hands and K were separate,
+unrelated visual elements. This felt disconnected — the K was branding
+stuck on top of a clock rather than integrated into the design.
+
+### Design Concept
+
+Integrate the "K" letter into the clock by making its two right-side
+diagonal strokes serve as the clock hands. The entire K is in a lighter
+green (`#4ade80`) to contrast with the clock ring and markers (`#22c55e`):
+
+- **K vertical spine**: centered on the clock at x=64, running from
+  y=36 to y=92. Passes through the exact center of the clock face.
+- **Upper-right diagonal**: extends from the center (64, 64) to
+  (90, 34), pointing toward ~1:30 on the clock face. Acts as the
+  minute hand.
+- **Lower-right diagonal**: extends from the center (64, 64) to
+  (90, 94), pointing toward ~4:30 on the clock face. Acts as the
+  hour hand.
+- **Junction dot**: lighter green circle at (64, 64) — the true
+  center of the clock, where the diagonals meet the spine.
+
+### Iteration: Off-Center Spine
+
+The first attempt placed the K spine at x=46 (left of center) with
+the diagonals in lighter green and the spine in darker green matching
+the clock ring. Two problems:
+
+1. The spine was not horizontally centered, so the clock hands did
+   not emanate from the clock center — it looked wrong.
+2. Using the same color for the spine and clock ring made the K
+   hard to distinguish from the clock structure.
+
+**Fix:** Moved the spine to x=64 (true center), made the entire K
+character lighter green (`#4ade80`), keeping the clock ring and
+markers in darker green (`#22c55e`). The K now clearly reads as a
+distinct element overlaid on the clock.
+
+### Why This Works
+
+1. The K letter is immediately recognizable — vertical line + two
+   angled strokes is the canonical K shape.
+2. The diagonals naturally look like clock hands emanating from the
+   center, especially in the lighter contrasting color.
+3. The lighter K pops against the darker clock ring, making both
+   elements clearly distinguishable.
+4. At small sizes (16px, 32px), the K and clock circle remain
+   legible — tested with generated PNGs.
+
+### Iteration: White K + Shorter Hands
+
+Changed the K from lighter green (`#4ade80`) to white (`#ffffff`) for
+maximum contrast against the dark background and green clock. Also
+shortened the two diagonal strokes by 20% — the original endpoints
+reached close to the clock ring, making it feel crowded. The shorter
+hands leave breathing room and better match real clock proportions.
+
+Original diagonal endpoints: (90, 34) and (90, 94) — vectors (26, -30)
+and (26, 30). At 80%: (20.8, -24) and (20.8, 24) → endpoints
+(84.8, 40) and (84.8, 88).
+
+### Color Choices
+
+| Element       | Color     | Rationale                                 |
+| ------------- | --------- | ----------------------------------------- |
+| Clock ring    | `#22c55e` | Existing brand green (Tailwind green-500) |
+| Hour markers  | `#22c55e` | Matches clock ring                        |
+| K (all parts) | `#ffffff` | White — maximum contrast on dark slate    |
+| Junction dot  | `#ffffff` | Matches the K, marks the center pivot     |
+| Background    | `#1e293b` | Unchanged (Tailwind slate-800)            |
+
+### What Changed
+
+| File                  | Change                                                     |
+| --------------------- | ---------------------------------------------------------- |
+| `public/icon-128.svg` | Replaced clock hands + `<text>K` with integrated K strokes |
+| `public/icon-128.png` | Regenerated                                                |
+| `public/icon-48.png`  | Regenerated                                                |
+| `public/icon-32.png`  | Regenerated                                                |
+| `public/icon-16.png`  | Regenerated                                                |
+
+### Verification
+
+- PNGs generated via `node scripts/generate-icons.mjs`
+- All four sizes (16, 32, 48, 128) visually verified — K and clock legible
