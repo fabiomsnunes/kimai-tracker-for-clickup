@@ -31,7 +31,14 @@ export default defineConfig({
     browser_specific_settings: {
       gecko: {
         id: 'kimai-bp@lakedrops.com',
-        strict_min_version: '128.0',
+        strict_min_version: '145.0',
+        // Required by AMO since Nov 2025 for new submissions.
+        // WXT types don't include this yet, hence the type assertion.
+        ...({
+          data_collection_permissions: {
+            required: ['authenticationInfo'],
+          },
+        } as Record<string, unknown>),
       },
     },
   },

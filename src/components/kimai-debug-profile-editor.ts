@@ -5,9 +5,6 @@
  * Only visible when debug mode is enabled.
  */
 
-import { LitElement, html, css, nothing } from 'lit';
-import { customElement, state } from 'lit/decorators.js';
-
 import { sendMessage } from '~/lib/messages';
 import { parseProfileYaml } from '~/lib/profiles/parser';
 
@@ -41,236 +38,355 @@ selectors:
   # widgetAnchor: ".issue-actions"
 `;
 
-@customElement('kimai-debug-profile-editor')
-export class KimaiDebugProfileEditor extends LitElement {
-  static styles = css`
-    :host {
-      display: block;
-      max-width: 520px;
-      width: 100%;
-    }
+export class KimaiDebugProfileEditor extends HTMLElement {
+  private _yaml = '';
+  private _domain = '';
+  private _saving = false;
+  private _validationMessage = '';
+  private _validationType: 'error' | 'success' | 'info' = 'info';
+  private _parsedSelectors: Record<string, string> | null = null;
 
-    .card {
-      background: white;
-      border-radius: 12px;
-      box-shadow:
-        0 1px 3px rgba(0, 0, 0, 0.08),
-        0 4px 16px rgba(0, 0, 0, 0.04);
-      overflow: hidden;
-      border: 2px solid #f59e0b;
-    }
+  // DOM references
+  private _shadow: ShadowRoot;
+  private _domainInput!: HTMLInputElement;
+  private _yamlTextarea!: HTMLTextAreaElement;
+  private _validationEl!: HTMLDivElement;
+  private _selectorPreview!: HTMLDivElement;
+  private _saveBtn!: HTMLButtonElement;
+  private _templateBtn!: HTMLButtonElement;
+  private _clearBtn!: HTMLButtonElement;
 
-    .card-header {
-      background: #78350f;
-      color: white;
-      padding: 16px 20px;
-    }
+  constructor() {
+    super();
+    this._shadow = this.attachShadow({ mode: 'open' });
 
-    .card-title {
-      font-size: 18px;
-      font-weight: 600;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
+    const style = document.createElement('style');
+    style.textContent = `
+      :host {
+        display: block;
+        max-width: 520px;
+        width: 100%;
+      }
 
-    .debug-badge {
-      background: #f59e0b;
-      color: #78350f;
-      font-size: 10px;
-      font-weight: 700;
-      padding: 2px 6px;
-      border-radius: 4px;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-    }
+      .card {
+        background: white;
+        border-radius: 12px;
+        box-shadow:
+          0 1px 3px rgba(0, 0, 0, 0.08),
+          0 4px 16px rgba(0, 0, 0, 0.04);
+        overflow: hidden;
+        border: 2px solid #f59e0b;
+      }
 
-    .card-subtitle {
-      font-size: 12px;
-      color: #d6a756;
-      margin-top: 4px;
-    }
+      .card-header {
+        background: #78350f;
+        color: white;
+        padding: 16px 20px;
+      }
 
-    .card-body {
-      padding: 20px;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
+      .card-title {
+        font-size: 18px;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
 
-    .field {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
+      .debug-badge {
+        background: #f59e0b;
+        color: #78350f;
+        font-size: 10px;
+        font-weight: 700;
+        padding: 2px 6px;
+        border-radius: 4px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+      }
 
-    label {
-      font-size: 13px;
-      font-weight: 500;
-      color: #334155;
-    }
+      .card-subtitle {
+        font-size: 12px;
+        color: #d6a756;
+        margin-top: 4px;
+      }
 
-    .hint {
-      font-size: 11px;
-      color: #94a3b8;
-    }
+      .card-body {
+        padding: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
 
-    input {
-      padding: 8px 12px;
-      border: 1px solid #cbd5e1;
-      border-radius: 6px;
-      font-size: 14px;
-      font-family: inherit;
-    }
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
 
-    input:focus {
-      outline: none;
-      border-color: #f59e0b;
-      box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.2);
-    }
+      label {
+        font-size: 13px;
+        font-weight: 500;
+        color: #334155;
+      }
 
-    .yaml-editor {
-      width: 100%;
-      min-height: 320px;
-      padding: 10px 12px;
-      border: 1px solid #cbd5e1;
-      border-radius: 6px;
-      font-size: 13px;
-      font-family: 'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'Consolas', monospace;
-      line-height: 1.5;
-      resize: vertical;
-      tab-size: 2;
-      box-sizing: border-box;
-    }
+      .hint {
+        font-size: 11px;
+        color: #94a3b8;
+      }
 
-    .yaml-editor:focus {
-      outline: none;
-      border-color: #f59e0b;
-      box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.2);
-    }
+      input {
+        padding: 8px 12px;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        font-size: 14px;
+        font-family: inherit;
+      }
 
-    .yaml-editor.has-error {
-      border-color: #dc2626;
-      box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.15);
-    }
+      input:focus {
+        outline: none;
+        border-color: #f59e0b;
+        box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.2);
+      }
 
-    .yaml-editor.is-valid {
-      border-color: #16a34a;
-      box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.15);
-    }
+      .yaml-editor {
+        width: 100%;
+        min-height: 320px;
+        padding: 10px 12px;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        font-size: 13px;
+        font-family: 'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'Consolas', monospace;
+        line-height: 1.5;
+        resize: vertical;
+        tab-size: 2;
+        box-sizing: border-box;
+      }
 
-    .validation {
-      padding: 8px 12px;
-      border-radius: 6px;
-      font-size: 12px;
-      font-family: 'Cascadia Code', 'Fira Code', monospace;
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
+      .yaml-editor:focus {
+        outline: none;
+        border-color: #f59e0b;
+        box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.2);
+      }
 
-    .validation.error {
-      background: #fef2f2;
-      color: #dc2626;
-      border: 1px solid #fecaca;
-    }
+      .yaml-editor.has-error {
+        border-color: #dc2626;
+        box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.15);
+      }
 
-    .validation.success {
-      background: #f0fdf4;
-      color: #16a34a;
-      border: 1px solid #bbf7d0;
-    }
+      .yaml-editor.is-valid {
+        border-color: #16a34a;
+        box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.15);
+      }
 
-    .validation.info {
-      background: #f0f9ff;
-      color: #2563eb;
-      border: 1px solid #bfdbfe;
-    }
+      .validation {
+        padding: 8px 12px;
+        border-radius: 6px;
+        font-size: 12px;
+        font-family: 'Cascadia Code', 'Fira Code', monospace;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
 
-    .actions {
-      display: flex;
-      gap: 10px;
-      flex-wrap: wrap;
-      padding-top: 4px;
-    }
+      .validation.error {
+        background: #fef2f2;
+        color: #dc2626;
+        border: 1px solid #fecaca;
+      }
 
-    button {
-      padding: 8px 18px;
-      border: none;
-      border-radius: 6px;
-      font-size: 13px;
-      font-weight: 500;
-      cursor: pointer;
-      transition: background-color 0.15s ease;
-    }
+      .validation.success {
+        background: #f0fdf4;
+        color: #16a34a;
+        border: 1px solid #bbf7d0;
+      }
 
-    .btn-primary {
-      background: #f59e0b;
-      color: #78350f;
-    }
+      .validation.info {
+        background: #f0f9ff;
+        color: #2563eb;
+        border: 1px solid #bfdbfe;
+      }
 
-    .btn-primary:hover {
-      background: #d97706;
-    }
+      .validation.hidden {
+        display: none;
+      }
 
-    .btn-primary:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
+      .actions {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        padding-top: 4px;
+      }
 
-    .btn-secondary {
-      background: #e2e8f0;
-      color: #334155;
-    }
+      button {
+        padding: 8px 18px;
+        border: none;
+        border-radius: 6px;
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background-color 0.15s ease;
+      }
 
-    .btn-secondary:hover {
-      background: #cbd5e1;
-    }
+      .btn-primary {
+        background: #f59e0b;
+        color: #78350f;
+      }
 
-    .btn-danger {
-      background: #fef2f2;
-      color: #dc2626;
-      border: 1px solid #fecaca;
-    }
+      .btn-primary:hover {
+        background: #d97706;
+      }
 
-    .btn-danger:hover {
-      background: #fee2e2;
-    }
+      .btn-primary:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
 
-    .selector-preview {
-      background: #f8fafc;
-      border: 1px solid #e2e8f0;
-      border-radius: 6px;
-      padding: 12px;
-      font-size: 12px;
-    }
+      .btn-secondary {
+        background: #e2e8f0;
+        color: #334155;
+      }
 
-    .selector-preview dt {
-      font-weight: 600;
-      color: #475569;
-      margin-top: 8px;
-    }
+      .btn-secondary:hover {
+        background: #cbd5e1;
+      }
 
-    .selector-preview dt:first-child {
-      margin-top: 0;
-    }
+      .btn-danger {
+        background: #fef2f2;
+        color: #dc2626;
+        border: 1px solid #fecaca;
+      }
 
-    .selector-preview dd {
-      color: #64748b;
-      font-family: 'Cascadia Code', 'Fira Code', monospace;
-      margin: 2px 0 0 0;
-    }
-  `;
+      .btn-danger:hover {
+        background: #fee2e2;
+      }
 
-  @state() private _yaml = '';
-  @state() private _domain = '';
-  @state() private _saving = false;
-  @state() private _validationMessage = '';
-  @state() private _validationType: 'error' | 'success' | 'info' = 'info';
-  @state() private _parsedSelectors: Record<string, string> | null = null;
+      .selector-preview {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 6px;
+        padding: 12px;
+        font-size: 12px;
+      }
 
-  override async connectedCallback() {
-    super.connectedCallback();
+      .selector-preview.hidden {
+        display: none;
+      }
 
+      .selector-preview dt {
+        font-weight: 600;
+        color: #475569;
+        margin-top: 8px;
+      }
+
+      .selector-preview dt:first-child {
+        margin-top: 0;
+      }
+
+      .selector-preview dd {
+        color: #64748b;
+        font-family: 'Cascadia Code', 'Fira Code', monospace;
+        margin: 2px 0 0 0;
+      }
+    `;
+    this._shadow.appendChild(style);
+
+    // Build DOM structure
+    const card = document.createElement('div');
+    card.className = 'card';
+
+    // Card header
+    const cardHeader = document.createElement('div');
+    cardHeader.className = 'card-header';
+    const cardTitle = document.createElement('div');
+    cardTitle.className = 'card-title';
+    cardTitle.textContent = 'Debug Profile Editor';
+    const debugBadge = document.createElement('span');
+    debugBadge.className = 'debug-badge';
+    debugBadge.textContent = 'Debug';
+    cardTitle.appendChild(debugBadge);
+    const cardSubtitle = document.createElement('div');
+    cardSubtitle.className = 'card-subtitle';
+    cardSubtitle.textContent =
+      'Edit YAML and test CSS selectors locally before publishing a profile';
+    cardHeader.appendChild(cardTitle);
+    cardHeader.appendChild(cardSubtitle);
+    card.appendChild(cardHeader);
+
+    // Card body
+    const cardBody = document.createElement('div');
+    cardBody.className = 'card-body';
+
+    // Domain field
+    const domainField = document.createElement('div');
+    domainField.className = 'field';
+    const domainLabel = document.createElement('label');
+    domainLabel.setAttribute('for', 'debug-domain');
+    domainLabel.textContent = 'Match Domain';
+    this._domainInput = document.createElement('input');
+    this._domainInput.id = 'debug-domain';
+    this._domainInput.type = 'text';
+    this._domainInput.placeholder = 'e.g. gitlab.example.com';
+    this._domainInput.addEventListener('input', this._onDomainInput.bind(this));
+    const domainHint = document.createElement('span');
+    domainHint.className = 'hint';
+    domainHint.textContent =
+      'The hostname to apply this debug profile to (overrides installed profiles)';
+    domainField.appendChild(domainLabel);
+    domainField.appendChild(this._domainInput);
+    domainField.appendChild(domainHint);
+    cardBody.appendChild(domainField);
+
+    // YAML editor field
+    const yamlField = document.createElement('div');
+    yamlField.className = 'field';
+    const yamlLabel = document.createElement('label');
+    yamlLabel.textContent = 'Profile YAML';
+    this._yamlTextarea = document.createElement('textarea');
+    this._yamlTextarea.className = 'yaml-editor';
+    this._yamlTextarea.spellcheck = false;
+    this._yamlTextarea.addEventListener('input', this._onYamlInput.bind(this));
+    this._yamlTextarea.addEventListener('keydown', this._onYamlKeydown.bind(this));
+    yamlField.appendChild(yamlLabel);
+    yamlField.appendChild(this._yamlTextarea);
+    cardBody.appendChild(yamlField);
+
+    // Validation message
+    this._validationEl = document.createElement('div');
+    this._validationEl.className = 'validation hidden';
+    cardBody.appendChild(this._validationEl);
+
+    // Selector preview
+    this._selectorPreview = document.createElement('div');
+    this._selectorPreview.className = 'selector-preview hidden';
+    cardBody.appendChild(this._selectorPreview);
+
+    // Actions
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+
+    this._saveBtn = document.createElement('button');
+    this._saveBtn.className = 'btn-primary';
+    this._saveBtn.textContent = 'Save Debug Profile';
+    this._saveBtn.addEventListener('click', () => void this._save());
+
+    this._templateBtn = document.createElement('button');
+    this._templateBtn.className = 'btn-secondary';
+    this._templateBtn.textContent = 'Load Template';
+    this._templateBtn.addEventListener('click', () => this._loadTemplate());
+
+    this._clearBtn = document.createElement('button');
+    this._clearBtn.className = 'btn-danger';
+    this._clearBtn.textContent = 'Clear';
+    this._clearBtn.addEventListener('click', () => void this._clear());
+
+    actions.appendChild(this._saveBtn);
+    actions.appendChild(this._templateBtn);
+    actions.appendChild(this._clearBtn);
+    cardBody.appendChild(actions);
+
+    card.appendChild(cardBody);
+    this._shadow.appendChild(card);
+  }
+
+  async connectedCallback() {
     const yamlResult = await sendMessage({ type: 'GetDebugProfile' });
     if (yamlResult.data !== undefined) {
       this._yaml = yamlResult.data;
@@ -284,14 +400,19 @@ export class KimaiDebugProfileEditor extends LitElement {
       this._domain = domainResult.data;
     }
 
+    this._yamlTextarea.value = this._yaml;
+    this._domainInput.value = this._domain;
+
     // Run initial validation
     this._validate();
+    this._render();
   }
 
   private _onYamlInput(e: Event) {
     const textarea = e.target as HTMLTextAreaElement;
     this._yaml = textarea.value;
     this._validate();
+    this._render();
   }
 
   private _onDomainInput(e: Event) {
@@ -310,6 +431,7 @@ export class KimaiDebugProfileEditor extends LitElement {
       textarea.selectionStart = textarea.selectionEnd = start + 2;
       this._yaml = textarea.value;
       this._validate();
+      this._render();
     }
   }
 
@@ -325,7 +447,7 @@ export class KimaiDebugProfileEditor extends LitElement {
       const definition = parseProfileYaml(this._yaml);
       this._validationType = 'success';
       const versionDisplay = definition.platformVersionMax
-        ? `${definition.platformVersionMin} – ${definition.platformVersionMax}`
+        ? `${definition.platformVersionMin} \u2013 ${definition.platformVersionMax}`
         : `${definition.platformVersionMin}+`;
       this._validationMessage = `Valid profile: "${definition.name}" (${definition.platform} ${versionDisplay})`;
       const entries: Array<[string, string]> = definition.selectors.flatMap((sel) => {
@@ -349,6 +471,7 @@ export class KimaiDebugProfileEditor extends LitElement {
 
   private async _save() {
     this._saving = true;
+    this._render();
 
     await sendMessage({ type: 'SaveDebugProfile', yaml: this._yaml });
     await sendMessage({ type: 'SaveDebugMatchDomain', domain: this._domain });
@@ -356,11 +479,14 @@ export class KimaiDebugProfileEditor extends LitElement {
     this._saving = false;
     this._validationType = 'success';
     this._validationMessage = 'Debug profile saved. Reload the target page to apply.';
+    this._render();
   }
 
   private _loadTemplate() {
     this._yaml = PROFILE_TEMPLATE;
+    this._yamlTextarea.value = this._yaml;
     this._validate();
+    this._render();
   }
 
   private async _clear() {
@@ -368,82 +494,68 @@ export class KimaiDebugProfileEditor extends LitElement {
     this._domain = '';
     this._parsedSelectors = null;
     this._validationMessage = '';
+    this._yamlTextarea.value = '';
+    this._domainInput.value = '';
 
     await sendMessage({ type: 'SaveDebugProfile', yaml: '' });
     await sendMessage({ type: 'SaveDebugMatchDomain', domain: '' });
+
+    this._render();
   }
 
-  render() {
+  private _render() {
     const hasError = this._validationType === 'error' && this._yaml.trim() !== '';
     const isValid = this._validationType === 'success' && this._yaml.trim() !== '';
 
-    return html`
-      <div class="card">
-        <div class="card-header">
-          <div class="card-title">
-            Debug Profile Editor
-            <span class="debug-badge">Debug</span>
-          </div>
-          <div class="card-subtitle">
-            Edit YAML and test CSS selectors locally before publishing a profile
-          </div>
-        </div>
+    // Update textarea classes
+    this._yamlTextarea.classList.toggle('has-error', hasError);
+    this._yamlTextarea.classList.toggle('is-valid', isValid);
 
-        <div class="card-body">
-          <div class="field">
-            <label for="debug-domain">Match Domain</label>
-            <input
-              id="debug-domain"
-              type="text"
-              placeholder="e.g. gitlab.example.com"
-              .value=${this._domain}
-              @input=${this._onDomainInput}
-            />
-            <span class="hint">
-              The hostname to apply this debug profile to (overrides installed profiles)
-            </span>
-          </div>
+    // Update save button
+    this._saveBtn.disabled = this._saving || hasError;
+    this._saveBtn.textContent = this._saving ? 'Saving...' : 'Save Debug Profile';
 
-          <div class="field">
-            <label>Profile YAML</label>
-            <textarea
-              class="yaml-editor ${hasError ? 'has-error' : ''} ${isValid ? 'is-valid' : ''}"
-              .value=${this._yaml}
-              @input=${this._onYamlInput}
-              @keydown=${this._onYamlKeydown}
-              spellcheck="false"
-            ></textarea>
-          </div>
+    // Update validation message
+    if (this._validationMessage) {
+      this._validationEl.className = `validation ${this._validationType}`;
+      this._validationEl.textContent = this._validationMessage;
+    } else {
+      this._validationEl.className = 'validation hidden';
+      this._validationEl.textContent = '';
+    }
 
-          ${this._validationMessage
-            ? html`<div class="validation ${this._validationType}">${this._validationMessage}</div>`
-            : nothing}
-          ${this._parsedSelectors
-            ? html`
-                <div class="selector-preview">
-                  <dl>
-                    ${Object.entries(this._parsedSelectors).map(
-                      ([key, value]) => html`
-                        <dt>${key}</dt>
-                        <dd>${value}</dd>
-                      `,
-                    )}
-                  </dl>
-                </div>
-              `
-            : nothing}
-
-          <div class="actions">
-            <button class="btn-primary" ?disabled=${this._saving || hasError} @click=${this._save}>
-              ${this._saving ? 'Saving...' : 'Save Debug Profile'}
-            </button>
-            <button class="btn-secondary" @click=${this._loadTemplate}>Load Template</button>
-            <button class="btn-danger" @click=${this._clear}>Clear</button>
-          </div>
-        </div>
-      </div>
-    `;
+    // Update selector preview
+    if (this._parsedSelectors) {
+      this._selectorPreview.classList.remove('hidden');
+      // Clear and rebuild
+      while (this._selectorPreview.firstChild) {
+        this._selectorPreview.removeChild(this._selectorPreview.firstChild);
+      }
+      const dl = document.createElement('dl');
+      for (const [key, value] of Object.entries(this._parsedSelectors)) {
+        const dt = document.createElement('dt');
+        dt.textContent = key;
+        const dd = document.createElement('dd');
+        dd.textContent = value;
+        dl.appendChild(dt);
+        dl.appendChild(dd);
+      }
+      this._selectorPreview.appendChild(dl);
+    } else {
+      this._selectorPreview.classList.add('hidden');
+      while (this._selectorPreview.firstChild) {
+        this._selectorPreview.removeChild(this._selectorPreview.firstChild);
+      }
+    }
   }
+}
+
+if (
+  typeof customElements !== 'undefined' &&
+  customElements !== null &&
+  !customElements.get('kimai-debug-profile-editor')
+) {
+  customElements.define('kimai-debug-profile-editor', KimaiDebugProfileEditor);
 }
 
 declare global {

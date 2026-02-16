@@ -3,115 +3,156 @@
  *
  * Provides a text input with autocomplete suggestions from Kimai's tag list.
  * Dispatches 'tags-changed' event when the selected tags change.
+ *
+ * Vanilla HTMLElement web component (no Lit dependency).
  */
 
-import { LitElement, html, css } from 'lit';
-import { state, query } from 'lit/decorators.js';
-
-import { safeCustomElement } from '~/lib/safe-custom-element';
 import { sendMessage } from '~/lib/messages';
 
-@safeCustomElement('kimai-tag-input')
-export class KimaiTagInput extends LitElement {
-  static styles = css`
-    :host {
-      display: block;
-      font-family:
-        'Segoe UI',
-        system-ui,
-        -apple-system,
-        sans-serif;
-      font-size: 13px;
-      position: relative;
-    }
+const STYLES = `
+  :host {
+    display: block;
+    font-family:
+      'Segoe UI',
+      system-ui,
+      -apple-system,
+      sans-serif;
+    font-size: 13px;
+    position: relative;
+  }
 
-    .tags-container {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 4px;
-      padding: 4px;
-      border: 1px solid #cbd5e1;
-      border-radius: 4px;
-      background: white;
-      min-height: 32px;
-      align-items: center;
-      cursor: text;
-    }
+  .tags-container {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid #cbd5e1;
+    border-radius: 4px;
+    background: white;
+    min-height: 32px;
+    align-items: center;
+    cursor: text;
+  }
 
-    .tags-container:focus-within {
-      border-color: #3b82f6;
-      box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
-    }
+  .tags-container:focus-within {
+    border-color: #3b82f6;
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+  }
 
-    .tag {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 2px 8px;
-      background: #e2e8f0;
-      border-radius: 12px;
-      color: #334155;
-      font-size: 12px;
-    }
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    background: #e2e8f0;
+    border-radius: 12px;
+    color: #334155;
+    font-size: 12px;
+  }
 
-    .tag-remove {
-      cursor: pointer;
-      color: #94a3b8;
-      font-size: 14px;
-      line-height: 1;
-    }
+  .tag-remove {
+    cursor: pointer;
+    color: #94a3b8;
+    font-size: 14px;
+    line-height: 1;
+  }
 
-    .tag-remove:hover {
-      color: #ef4444;
-    }
+  .tag-remove:hover {
+    color: #ef4444;
+  }
 
-    input {
-      border: none;
-      outline: none;
-      flex: 1;
-      min-width: 80px;
-      padding: 4px;
-      font-size: 13px;
-    }
+  input {
+    border: none;
+    outline: none;
+    flex: 1;
+    min-width: 80px;
+    padding: 4px;
+    font-size: 13px;
+  }
 
-    .suggestions {
-      position: absolute;
-      top: 100%;
-      left: 0;
-      right: 0;
-      background: white;
-      border: 1px solid #cbd5e1;
-      border-radius: 4px;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-      max-height: 150px;
-      overflow-y: auto;
-      z-index: 10;
-      margin-top: 2px;
-    }
+  .suggestions {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    background: white;
+    border: 1px solid #cbd5e1;
+    border-radius: 4px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+    max-height: 150px;
+    overflow-y: auto;
+    z-index: 10;
+    margin-top: 2px;
+  }
 
-    .suggestion {
-      padding: 6px 10px;
-      cursor: pointer;
-    }
+  .suggestion {
+    padding: 6px 10px;
+    cursor: pointer;
+  }
 
-    .suggestion:hover {
-      background: #f1f5f9;
-    }
-  `;
+  .suggestion:hover {
+    background: #f1f5f9;
+  }
+`;
 
-  @state() private _tags: string[] = [];
-  @state() private _suggestions: string[] = [];
-  @state() private _showSuggestions = false;
-  @state() private _inputValue = '';
-
-  @query('input') private _input!: HTMLInputElement;
+export class KimaiTagInput extends HTMLElement {
+  /* ── Internal state ── */
+  private _tags: string[] = [];
+  private _suggestions: string[] = [];
+  private _showSuggestions = false;
+  private _inputValue = '';
 
   private _debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /* ── Shadow DOM element refs ── */
+  private _container!: HTMLDivElement;
+  private _input!: HTMLInputElement;
+  private _suggestionsEl!: HTMLDivElement;
+
+  constructor() {
+    super();
+    const shadow = this.attachShadow({ mode: 'open' });
+
+    // Styles
+    const style = document.createElement('style');
+    style.textContent = STYLES;
+    shadow.appendChild(style);
+
+    // Tags container
+    this._container = document.createElement('div');
+    this._container.className = 'tags-container';
+    this._container.addEventListener('click', () => this._onContainerClick());
+
+    // Input
+    this._input = document.createElement('input');
+    this._input.type = 'text';
+    this._input.placeholder = 'Add tags...';
+    this._input.addEventListener('input', (e) => this._onInput(e));
+    this._input.addEventListener('keydown', (e) => this._onKeyDown(e));
+    this._input.addEventListener('blur', () => {
+      setTimeout(() => {
+        this._showSuggestions = false;
+        this._renderSuggestions();
+      }, 200);
+    });
+
+    this._container.appendChild(this._input);
+    shadow.appendChild(this._container);
+
+    // Suggestions dropdown
+    this._suggestionsEl = document.createElement('div');
+    this._suggestionsEl.className = 'suggestions';
+    this._suggestionsEl.style.display = 'none';
+    shadow.appendChild(this._suggestionsEl);
+  }
+
+  /* ── Data fetching ── */
 
   private async _fetchSuggestions(term: string) {
     if (!term) {
       this._suggestions = [];
       this._showSuggestions = false;
+      this._renderSuggestions();
       return;
     }
 
@@ -124,7 +165,11 @@ export class KimaiTagInput extends LitElement {
         .filter((name) => !this._tags.includes(name));
       this._showSuggestions = this._suggestions.length > 0;
     }
+
+    this._renderSuggestions();
   }
+
+  /* ── Event handlers ── */
 
   private _onInput(e: Event) {
     const input = e.target as HTMLInputElement;
@@ -147,8 +192,15 @@ export class KimaiTagInput extends LitElement {
       this._removeTag(this._tags.length - 1);
     } else if (e.key === 'Escape') {
       this._showSuggestions = false;
+      this._renderSuggestions();
     }
   }
+
+  private _onContainerClick() {
+    this._input.focus();
+  }
+
+  /* ── Tag management ── */
 
   private _addTag(tag: string) {
     if (!this._tags.includes(tag)) {
@@ -161,23 +213,21 @@ export class KimaiTagInput extends LitElement {
     this._showSuggestions = false;
 
     // Reset input value in DOM
-    if (this._input) {
-      this._input.value = '';
-    }
+    this._input.value = '';
+
+    this._renderTags();
+    this._renderSuggestions();
   }
 
   private _removeTag(index: number) {
     this._tags = this._tags.filter((_, i) => i !== index);
     this._dispatchChange();
+    this._renderTags();
   }
 
   private _selectSuggestion(tag: string) {
     this._addTag(tag);
-    this._input?.focus();
-  }
-
-  private _onContainerClick() {
-    this._input?.focus();
+    this._input.focus();
   }
 
   private _dispatchChange() {
@@ -190,40 +240,69 @@ export class KimaiTagInput extends LitElement {
     );
   }
 
-  render() {
-    return html`
-      <div class="tags-container" @click=${this._onContainerClick}>
-        ${this._tags.map(
-          (tag, i) => html`
-            <span class="tag">
-              ${tag}
-              <span class="tag-remove" @click=${() => this._removeTag(i)}>&times;</span>
-            </span>
-          `,
-        )}
-        <input
-          type="text"
-          placeholder=${this._tags.length === 0 ? 'Add tags...' : ''}
-          .value=${this._inputValue}
-          @input=${this._onInput}
-          @keydown=${this._onKeyDown}
-          @blur=${() => setTimeout(() => (this._showSuggestions = false), 200)}
-        />
-      </div>
+  /* ── Render (partial DOM updates) ── */
 
-      ${this._showSuggestions
-        ? html`
-            <div class="suggestions">
-              ${this._suggestions.map(
-                (s) => html`
-                  <div class="suggestion" @mousedown=${() => this._selectSuggestion(s)}>${s}</div>
-                `,
-              )}
-            </div>
-          `
-        : null}
-    `;
+  private _renderTags() {
+    // Remove all tag chips (everything before the input)
+    const children = Array.from(this._container.children);
+    for (const child of children) {
+      if (child !== this._input) {
+        this._container.removeChild(child);
+      }
+    }
+
+    // Re-create tag chips before the input
+    for (let i = 0; i < this._tags.length; i++) {
+      const tag = this._tags[i] ?? '';
+
+      const tagSpan = document.createElement('span');
+      tagSpan.className = 'tag';
+      tagSpan.textContent = tag;
+
+      const removeSpan = document.createElement('span');
+      removeSpan.className = 'tag-remove';
+      removeSpan.textContent = '\u00D7'; // &times;
+      const tagIndex = i;
+      removeSpan.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this._removeTag(tagIndex);
+      });
+
+      tagSpan.appendChild(removeSpan);
+      this._container.insertBefore(tagSpan, this._input);
+    }
+
+    // Update placeholder
+    this._input.placeholder = this._tags.length === 0 ? 'Add tags...' : '';
   }
+
+  private _renderSuggestions() {
+    if (!this._showSuggestions || this._suggestions.length === 0) {
+      this._suggestionsEl.style.display = 'none';
+      this._suggestionsEl.textContent = '';
+      return;
+    }
+
+    this._suggestionsEl.textContent = '';
+
+    for (const suggestion of this._suggestions) {
+      const div = document.createElement('div');
+      div.className = 'suggestion';
+      div.textContent = suggestion;
+      div.addEventListener('mousedown', () => this._selectSuggestion(suggestion));
+      this._suggestionsEl.appendChild(div);
+    }
+
+    this._suggestionsEl.style.display = '';
+  }
+}
+
+if (
+  typeof customElements !== 'undefined' &&
+  customElements !== null &&
+  !customElements.get('kimai-tag-input')
+) {
+  customElements.define('kimai-tag-input', KimaiTagInput);
 }
 
 declare global {

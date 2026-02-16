@@ -3,228 +3,257 @@
  * propagate (inherit upstream) stored URL tracking patterns.
  */
 
-import { LitElement, html, css, nothing } from 'lit';
-import { customElement, state } from 'lit/decorators.js';
-
 import { sendMessage } from '~/lib/messages';
 import { generatePatterns } from '~/lib/patterns/matcher';
 import type { UrlPatternEntry } from '~/lib/patterns/types';
 
-@customElement('kimai-pattern-manager')
-export class KimaiPatternManager extends LitElement {
-  static styles = css`
-    :host {
-      display: block;
-    }
+export class KimaiPatternManager extends HTMLElement {
+  private _patterns: UrlPatternEntry[] = [];
+  private _expandedPattern: string | null = null;
+  private _statusMessage = '';
+  private _statusType: 'success' | 'error' = 'success';
 
-    .section-title {
-      font-size: 15px;
-      font-weight: 600;
-      color: #1e293b;
-      margin-bottom: 12px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
+  // DOM references
+  private _shadow: ShadowRoot;
+  private _patternList!: HTMLDivElement;
+  private _statusEl!: HTMLDivElement;
 
-    .pattern-list {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
+  constructor() {
+    super();
+    this._shadow = this.attachShadow({ mode: 'open' });
 
-    .pattern-card {
-      background: #f8fafc;
-      border: 1px solid #e2e8f0;
-      border-radius: 8px;
-      padding: 14px;
-      transition: border-color 0.15s ease;
-    }
+    const style = document.createElement('style');
+    style.textContent = `
+      :host {
+        display: block;
+      }
 
-    .pattern-card:hover {
-      border-color: #cbd5e1;
-    }
+      .section-title {
+        font-size: 15px;
+        font-weight: 600;
+        color: #1e293b;
+        margin-bottom: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
 
-    .pattern-header {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 8px;
-      margin-bottom: 8px;
-    }
+      .pattern-list {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
 
-    .pattern-url {
-      font-size: 13px;
-      font-weight: 600;
-      color: #1e293b;
-      word-break: break-all;
-      line-height: 1.4;
-    }
+      .pattern-card {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 14px;
+        transition: border-color 0.15s ease;
+      }
 
-    .pattern-settings {
-      font-size: 12px;
-      color: #64748b;
-      line-height: 1.5;
-      margin-bottom: 8px;
-    }
+      .pattern-card:hover {
+        border-color: #cbd5e1;
+      }
 
-    .pattern-settings .label {
-      color: #94a3b8;
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 0.03em;
-    }
+      .pattern-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
 
-    .pattern-settings .value {
-      color: #334155;
-    }
+      .pattern-url {
+        font-size: 13px;
+        font-weight: 600;
+        color: #1e293b;
+        word-break: break-all;
+        line-height: 1.4;
+      }
 
-    .pattern-meta {
-      font-size: 11px;
-      color: #94a3b8;
-      margin-bottom: 10px;
-    }
+      .pattern-settings {
+        font-size: 12px;
+        color: #64748b;
+        line-height: 1.5;
+        margin-bottom: 8px;
+      }
 
-    .pattern-actions {
-      display: flex;
-      gap: 8px;
-      align-items: center;
-      flex-wrap: wrap;
-    }
+      .pattern-settings .label {
+        color: #94a3b8;
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+      }
 
-    button {
-      padding: 4px 12px;
-      border: none;
-      border-radius: 4px;
-      font-size: 12px;
-      font-weight: 500;
-      cursor: pointer;
-      transition: background-color 0.15s ease;
-    }
+      .pattern-settings .value {
+        color: #334155;
+      }
 
-    .btn-danger {
-      background: #fef2f2;
-      color: #dc2626;
-      border: 1px solid #fecaca;
-    }
+      .pattern-meta {
+        font-size: 11px;
+        color: #94a3b8;
+        margin-bottom: 10px;
+      }
 
-    .btn-danger:hover {
-      background: #fee2e2;
-    }
+      .pattern-actions {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
 
-    .btn-secondary {
-      background: #e2e8f0;
-      color: #334155;
-    }
+      button {
+        padding: 4px 12px;
+        border: none;
+        border-radius: 4px;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background-color 0.15s ease;
+      }
 
-    .btn-secondary:hover {
-      background: #cbd5e1;
-    }
+      .btn-danger {
+        background: #fef2f2;
+        color: #dc2626;
+        border: 1px solid #fecaca;
+      }
 
-    .btn-small {
-      padding: 2px 8px;
-      font-size: 11px;
-    }
+      .btn-danger:hover {
+        background: #fee2e2;
+      }
 
-    .btn-icon {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-    }
+      .btn-secondary {
+        background: #e2e8f0;
+        color: #334155;
+      }
 
-    .inherit-section {
-      margin-top: 8px;
-      padding: 10px;
-      background: #f0f9ff;
-      border: 1px solid #bfdbfe;
-      border-radius: 6px;
-    }
+      .btn-secondary:hover {
+        background: #cbd5e1;
+      }
 
-    .inherit-label {
-      font-size: 11px;
-      color: #2563eb;
-      font-weight: 500;
-      margin-bottom: 6px;
-    }
+      .btn-small {
+        padding: 2px 8px;
+        font-size: 11px;
+      }
 
-    .inherit-targets {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
+      .btn-icon {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
 
-    .inherit-target {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 4px 8px;
-      background: white;
-      border: 1px solid #e2e8f0;
-      border-radius: 4px;
-      font-size: 12px;
-    }
+      .inherit-section {
+        margin-top: 8px;
+        padding: 10px;
+        background: #f0f9ff;
+        border: 1px solid #bfdbfe;
+        border-radius: 6px;
+      }
 
-    .inherit-target-url {
-      color: #475569;
-      word-break: break-all;
-      flex: 1;
-    }
+      .inherit-label {
+        font-size: 11px;
+        color: #2563eb;
+        font-weight: 500;
+        margin-bottom: 6px;
+      }
 
-    .inherit-target .exists-badge {
-      font-size: 10px;
-      color: #d97706;
-      background: #fef3c7;
-      padding: 1px 6px;
-      border-radius: 8px;
-      white-space: nowrap;
-    }
+      .inherit-targets {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
 
-    .btn-copy {
-      background: #dbeafe;
-      color: #2563eb;
-      border: 1px solid #bfdbfe;
-      white-space: nowrap;
-    }
+      .inherit-target {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 4px 8px;
+        background: white;
+        border: 1px solid #e2e8f0;
+        border-radius: 4px;
+        font-size: 12px;
+      }
 
-    .btn-copy:hover {
-      background: #bfdbfe;
-    }
+      .inherit-target-url {
+        color: #475569;
+        word-break: break-all;
+        flex: 1;
+      }
 
-    .empty-state {
-      text-align: center;
-      padding: 20px;
-      color: #94a3b8;
-      font-size: 13px;
-    }
+      .inherit-target .exists-badge {
+        font-size: 10px;
+        color: #d97706;
+        background: #fef3c7;
+        padding: 1px 6px;
+        border-radius: 8px;
+        white-space: nowrap;
+      }
 
-    .status-message {
-      padding: 8px 12px;
-      border-radius: 6px;
-      font-size: 12px;
-      margin-top: 12px;
-    }
+      .btn-copy {
+        background: #dbeafe;
+        color: #2563eb;
+        border: 1px solid #bfdbfe;
+        white-space: nowrap;
+      }
 
-    .status-message.success {
-      background: #f0fdf4;
-      color: #16a34a;
-      border: 1px solid #bbf7d0;
-    }
+      .btn-copy:hover {
+        background: #bfdbfe;
+      }
 
-    .status-message.error {
-      background: #fef2f2;
-      color: #dc2626;
-      border: 1px solid #fecaca;
-    }
-  `;
+      .empty-state {
+        text-align: center;
+        padding: 20px;
+        color: #94a3b8;
+        font-size: 13px;
+      }
 
-  @state() private _patterns: UrlPatternEntry[] = [];
-  @state() private _expandedPattern: string | null = null;
-  @state() private _statusMessage = '';
-  @state() private _statusType: 'success' | 'error' = 'success';
+      .status-message {
+        padding: 8px 12px;
+        border-radius: 6px;
+        font-size: 12px;
+        margin-top: 12px;
+      }
 
-  override async connectedCallback() {
-    super.connectedCallback();
+      .status-message.success {
+        background: #f0fdf4;
+        color: #16a34a;
+        border: 1px solid #bbf7d0;
+      }
+
+      .status-message.error {
+        background: #fef2f2;
+        color: #dc2626;
+        border: 1px solid #fecaca;
+      }
+
+      .status-message.hidden {
+        display: none;
+      }
+    `;
+    this._shadow.appendChild(style);
+
+    // Section title
+    const sectionTitle = document.createElement('div');
+    sectionTitle.className = 'section-title';
+    const titleSpan = document.createElement('span');
+    titleSpan.textContent = 'URL Pattern Settings';
+    sectionTitle.appendChild(titleSpan);
+    this._shadow.appendChild(sectionTitle);
+
+    // Pattern list
+    this._patternList = document.createElement('div');
+    this._patternList.className = 'pattern-list';
+    this._shadow.appendChild(this._patternList);
+
+    // Status message
+    this._statusEl = document.createElement('div');
+    this._statusEl.className = 'status-message hidden';
+    this._shadow.appendChild(this._statusEl);
+  }
+
+  async connectedCallback() {
     await this._loadPatterns();
   }
 
@@ -234,6 +263,7 @@ export class KimaiPatternManager extends LitElement {
       // Sort by pattern alphabetically for stable display
       this._patterns = [...result.data].sort((a, b) => a.pattern.localeCompare(b.pattern));
     }
+    this._render();
   }
 
   private async _deletePattern(pattern: string) {
@@ -242,6 +272,7 @@ export class KimaiPatternManager extends LitElement {
     if (result.error) {
       this._statusType = 'error';
       this._statusMessage = `Failed to delete: ${result.error}`;
+      this._renderStatus();
     } else {
       this._statusType = 'success';
       this._statusMessage = `Deleted pattern: ${pattern}`;
@@ -260,6 +291,7 @@ export class KimaiPatternManager extends LitElement {
     if (result.error) {
       this._statusType = 'error';
       this._statusMessage = `Failed to copy: ${result.error}`;
+      this._renderStatus();
     } else {
       this._statusType = 'success';
       this._statusMessage = `Copied settings to: ${targetPattern}`;
@@ -270,20 +302,14 @@ export class KimaiPatternManager extends LitElement {
 
   private _toggleInherit(pattern: string) {
     this._expandedPattern = this._expandedPattern === pattern ? null : pattern;
+    this._renderPatternList();
   }
 
   /**
    * Compute the upstream (less specific) URL patterns that settings
-   * could be inherited to. Uses generatePatterns on the stored pattern
-   * itself — since the stored pattern looks like "https://host/path",
-   * generatePatterns removes segments from the right, producing all
-   * valid parent patterns.
+   * could be inherited to.
    */
   private _getUpstreamTargets(pattern: string): string[] {
-    // generatePatterns strips the last segment and walks up.
-    // For pattern "https://host/a/b/c", it produces:
-    //   ["https://host/a/b", "https://host/a", "https://host"]
-    // All of these are valid upstream targets.
     return generatePatterns(pattern);
   }
 
@@ -295,115 +321,179 @@ export class KimaiPatternManager extends LitElement {
     }
   }
 
-  private _renderPattern(entry: UrlPatternEntry) {
+  private _buildPatternCard(entry: UrlPatternEntry): HTMLDivElement {
     const { pattern, settings, lastUsed } = entry;
     const isExpanded = this._expandedPattern === pattern;
     const upstreamTargets = isExpanded ? this._getUpstreamTargets(pattern) : [];
     const existingPatterns = new Set(this._patterns.map((p) => p.pattern));
 
-    return html`
-      <div class="pattern-card">
-        <div class="pattern-header">
-          <span class="pattern-url">${pattern}</span>
-          <button
-            class="btn-danger btn-small"
-            title="Delete this pattern"
-            @click=${() => this._deletePattern(pattern)}
-          >
-            Delete
-          </button>
-        </div>
+    const card = document.createElement('div');
+    card.className = 'pattern-card';
 
-        <div class="pattern-settings">
-          <span class="label">Customer</span>
-          <span class="value">${settings.customerName}</span>
-          &nbsp;&rarr;&nbsp;
-          <span class="label">Project</span>
-          <span class="value">${settings.projectName}</span>
-          &nbsp;&rarr;&nbsp;
-          <span class="label">Activity</span>
-          <span class="value">${settings.activityName}</span>
-        </div>
+    // Header
+    const header = document.createElement('div');
+    header.className = 'pattern-header';
+    const urlSpan = document.createElement('span');
+    urlSpan.className = 'pattern-url';
+    urlSpan.textContent = pattern;
+    const deleteBtn = document.createElement('button');
+    deleteBtn.className = 'btn-danger btn-small';
+    deleteBtn.title = 'Delete this pattern';
+    deleteBtn.textContent = 'Delete';
+    deleteBtn.addEventListener('click', () => void this._deletePattern(pattern));
+    header.appendChild(urlSpan);
+    header.appendChild(deleteBtn);
+    card.appendChild(header);
 
-        <div class="pattern-meta">Last used: ${this._formatDate(lastUsed)}</div>
+    // Settings line: Customer -> Project -> Activity
+    const settingsDiv = document.createElement('div');
+    settingsDiv.className = 'pattern-settings';
 
-        <div class="pattern-actions">
-          ${upstreamTargets.length > 0
-            ? html`
-                <button
-                  class="btn-secondary btn-small btn-icon"
-                  @click=${() => this._toggleInherit(pattern)}
-                >
-                  ${isExpanded ? 'Cancel' : 'Inherit upstream'}
-                </button>
-              `
-            : html`
-                <button
-                  class="btn-secondary btn-small btn-icon"
-                  @click=${() => this._toggleInherit(pattern)}
-                >
-                  Inherit upstream
-                </button>
-              `}
-        </div>
+    const customerLabel = document.createElement('span');
+    customerLabel.className = 'label';
+    customerLabel.textContent = 'Customer';
+    const customerValue = document.createElement('span');
+    customerValue.className = 'value';
+    customerValue.textContent = settings.customerName;
 
-        ${isExpanded && upstreamTargets.length > 0
-          ? html`
-              <div class="inherit-section">
-                <div class="inherit-label">Copy settings to a parent pattern:</div>
-                <div class="inherit-targets">
-                  ${upstreamTargets.map(
-                    (target) => html`
-                      <div class="inherit-target">
-                        <span class="inherit-target-url">${target}</span>
-                        ${existingPatterns.has(target)
-                          ? html`<span class="exists-badge">exists</span>`
-                          : nothing}
-                        <button
-                          class="btn-copy btn-small"
-                          @click=${() => this._copyUpstream(pattern, target)}
-                        >
-                          ${existingPatterns.has(target) ? 'Overwrite' : 'Copy'}
-                        </button>
-                      </div>
-                    `,
-                  )}
-                </div>
-              </div>
-            `
-          : nothing}
-        ${isExpanded && upstreamTargets.length === 0
-          ? html`
-              <div class="inherit-section">
-                <div class="inherit-label">
-                  This pattern is already at the domain root. No upstream patterns available.
-                </div>
-              </div>
-            `
-          : nothing}
-      </div>
-    `;
+    const arrow1 = document.createTextNode(' \u00A0\u2192\u00A0 ');
+
+    const projectLabel = document.createElement('span');
+    projectLabel.className = 'label';
+    projectLabel.textContent = 'Project';
+    const projectValue = document.createElement('span');
+    projectValue.className = 'value';
+    projectValue.textContent = settings.projectName;
+
+    const arrow2 = document.createTextNode(' \u00A0\u2192\u00A0 ');
+
+    const activityLabel = document.createElement('span');
+    activityLabel.className = 'label';
+    activityLabel.textContent = 'Activity';
+    const activityValue = document.createElement('span');
+    activityValue.className = 'value';
+    activityValue.textContent = settings.activityName;
+
+    settingsDiv.appendChild(customerLabel);
+    settingsDiv.appendChild(customerValue);
+    settingsDiv.appendChild(arrow1);
+    settingsDiv.appendChild(projectLabel);
+    settingsDiv.appendChild(projectValue);
+    settingsDiv.appendChild(arrow2);
+    settingsDiv.appendChild(activityLabel);
+    settingsDiv.appendChild(activityValue);
+    card.appendChild(settingsDiv);
+
+    // Meta
+    const metaDiv = document.createElement('div');
+    metaDiv.className = 'pattern-meta';
+    metaDiv.textContent = `Last used: ${this._formatDate(lastUsed)}`;
+    card.appendChild(metaDiv);
+
+    // Actions
+    const actionsDiv = document.createElement('div');
+    actionsDiv.className = 'pattern-actions';
+    const inheritBtn = document.createElement('button');
+    inheritBtn.className = 'btn-secondary btn-small btn-icon';
+    inheritBtn.textContent = isExpanded ? 'Cancel' : 'Inherit upstream';
+    inheritBtn.addEventListener('click', () => this._toggleInherit(pattern));
+    actionsDiv.appendChild(inheritBtn);
+    card.appendChild(actionsDiv);
+
+    // Inherit section (expanded)
+    if (isExpanded) {
+      const inheritSection = document.createElement('div');
+      inheritSection.className = 'inherit-section';
+
+      if (upstreamTargets.length > 0) {
+        const inheritLabel = document.createElement('div');
+        inheritLabel.className = 'inherit-label';
+        inheritLabel.textContent = 'Copy settings to a parent pattern:';
+        inheritSection.appendChild(inheritLabel);
+
+        const targetsDiv = document.createElement('div');
+        targetsDiv.className = 'inherit-targets';
+
+        for (const target of upstreamTargets) {
+          const targetRow = document.createElement('div');
+          targetRow.className = 'inherit-target';
+
+          const targetUrl = document.createElement('span');
+          targetUrl.className = 'inherit-target-url';
+          targetUrl.textContent = target;
+          targetRow.appendChild(targetUrl);
+
+          if (existingPatterns.has(target)) {
+            const badge = document.createElement('span');
+            badge.className = 'exists-badge';
+            badge.textContent = 'exists';
+            targetRow.appendChild(badge);
+          }
+
+          const copyBtn = document.createElement('button');
+          copyBtn.className = 'btn-copy btn-small';
+          copyBtn.textContent = existingPatterns.has(target) ? 'Overwrite' : 'Copy';
+          copyBtn.addEventListener('click', () => void this._copyUpstream(pattern, target));
+          targetRow.appendChild(copyBtn);
+
+          targetsDiv.appendChild(targetRow);
+        }
+
+        inheritSection.appendChild(targetsDiv);
+      } else {
+        const inheritLabel = document.createElement('div');
+        inheritLabel.className = 'inherit-label';
+        inheritLabel.textContent =
+          'This pattern is already at the domain root. No upstream patterns available.';
+        inheritSection.appendChild(inheritLabel);
+      }
+
+      card.appendChild(inheritSection);
+    }
+
+    return card;
   }
 
-  render() {
-    return html`
-      <div class="section-title">
-        <span>URL Pattern Settings</span>
-      </div>
+  private _renderPatternList() {
+    // Clear and rebuild
+    while (this._patternList.firstChild) {
+      this._patternList.removeChild(this._patternList.firstChild);
+    }
 
-      <div class="pattern-list">
-        ${this._patterns.length === 0
-          ? html`<div class="empty-state">
-              No URL patterns stored yet. Start tracking an item to create one.
-            </div>`
-          : this._patterns.map((p) => this._renderPattern(p))}
-      </div>
-
-      ${this._statusMessage
-        ? html`<div class="status-message ${this._statusType}">${this._statusMessage}</div>`
-        : nothing}
-    `;
+    if (this._patterns.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.textContent = 'No URL patterns stored yet. Start tracking an item to create one.';
+      this._patternList.appendChild(empty);
+    } else {
+      for (const p of this._patterns) {
+        this._patternList.appendChild(this._buildPatternCard(p));
+      }
+    }
   }
+
+  private _renderStatus() {
+    if (this._statusMessage) {
+      this._statusEl.className = `status-message ${this._statusType}`;
+      this._statusEl.textContent = this._statusMessage;
+    } else {
+      this._statusEl.className = 'status-message hidden';
+      this._statusEl.textContent = '';
+    }
+  }
+
+  private _render() {
+    this._renderPatternList();
+    this._renderStatus();
+  }
+}
+
+if (
+  typeof customElements !== 'undefined' &&
+  customElements !== null &&
+  !customElements.get('kimai-pattern-manager')
+) {
+  customElements.define('kimai-pattern-manager', KimaiPatternManager);
 }
 
 declare global {

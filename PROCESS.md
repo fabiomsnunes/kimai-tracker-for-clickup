@@ -2398,3 +2398,470 @@ avoiding the intermediate document state. However:
 - `pnpm build` — Chrome MV3 build succeeds (284 kB total)
 - Built output verified: `typeof customElements<"u"&&customElements!==null`
   guard present before all `customElements.define()` calls
+
+---
+
+## 2026-02-16 — AMO Validation: Missing `data_collection_permissions`
+
+### Problem
+
+Uploading the Firefox extension to addons.mozilla.org (AMO) produced a
+validation error:
+
+> `data_collection_permission property is missing`
+
+Since November 3, 2025, Mozilla requires new extensions submitted to AMO to
+include the `data_collection_permissions` property in
+`browser_specific_settings.gecko`. This property declares what user data the
+extension collects and transmits for storage/processing outside the extension.
+
+Reference: https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/browser_specific_settings#data_collection_permissions
+
+### Decision: Declare `authenticationInfo` as Required
+
+The extension transmits API credentials (Kimai URL + API token) to the
+user-configured Kimai server. While this data goes to the user's own server
+(not to the extension developer), it is technically data transmitted outside
+the extension for processing. Declaring `authenticationInfo` is the most
+accurate and safest choice for AMO review.
+
+No optional data is collected — no analytics, no browsing history, no personal
+data beyond what the user explicitly enters.
+
+### Implementation
+
+Added `data_collection_permissions` to the `browser_specific_settings.gecko`
+block in `wxt.config.ts`:
+
+```typescript
+data_collection_permissions: {
+  required: ['authenticationInfo'],
+},
+```
+
+**WXT type workaround:** The WXT library types (`v0.20.17`) don't include
+`data_collection_permissions` in the gecko settings type definition yet. Used
+a spread with `Record<string, unknown>` type assertion to add the property
+without TypeScript errors:
+
+```typescript
+...({
+  data_collection_permissions: {
+    required: ['authenticationInfo'],
+  },
+} as Record<string, unknown>),
+```
+
+This is a temporary workaround until WXT updates its type definitions.
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm build:firefox` — successful
+- Generated manifest contains `data_collection_permissions`:
+  ```json
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "kimai-bp@lakedrops.com",
+      "strict_min_version": "128.0",
+      "data_collection_permissions": {
+        "required": ["authenticationInfo"]
+      }
+    }
+  }
+  ```
+
+---
+
+## 2026-02-16 — AMO Validation: Unsafe innerHTML Assignments
+
+### Problem
+
+Mozilla Add-ons validation flagged 6 warnings:
+
+> Warning: Due to both security and performance concerns, this may not be set
+> using dynamic values which have not been adequately sanitized. This can lead
+> to security issues or fairly serious performance degradation.
+> Unsafe assignment to innerHTML
+
+The warnings appeared in `chunks/index-Du_GoNuY.js` (Lit library) and
+`content-scripts/content.js` (our content script code).
+
+### Root Cause
+
+`content.ts` used `innerHTML` extensively for:
+
+1. **Track button content** — SVG play icon + text label
+2. **Dialog header** — issue ID/title display (sanitized via `escapeHtml()`)
+3. **Dialog body clearing** — `body.innerHTML = ''`
+4. **Saved settings display** — customer/project/activity names
+5. **Select dropdown resets** — placeholder `<option>` elements (20+ sites)
+6. **Debug overlay container clearing** — `container.innerHTML = ''`
+
+While the dynamic values were escaped via a custom `escapeHtml()` helper,
+AMO's static analysis cannot verify this, and `innerHTML` is flagged
+regardless of sanitization.
+
+### Fix: Replace All innerHTML with DOM API Calls
+
+Eliminated every `innerHTML` assignment in `content.ts`:
+
+| Pattern                                               | Replacement                                                       |
+| ----------------------------------------------------- | ----------------------------------------------------------------- |
+| `button.innerHTML = \`\${PLAY_ICON} Track\``          | `setTrackButtonContent()` — builds SVG via `createElementNS()`    |
+| `header.innerHTML = \`<h3>...\`\``                    | `createElement('h3')` + `textContent` + `appendChild()`           |
+| `body.innerHTML = ''`                                 | `body.textContent = ''`                                           |
+| `info.innerHTML = \`<div class="saved-label">...\`\`` | Structured `createElement()` + `textContent` calls                |
+| `select.innerHTML = '<option ...>'`                   | `resetSelect()` helper using `textContent = ''` + `appendChild()` |
+| `container.innerHTML = ''`                            | `container.textContent = ''`                                      |
+
+**Key helper functions added:**
+
+- `createPlayIcon()` — builds SVG play icon using `createElementNS()` with
+  proper SVG namespace
+- `createActiveDot()` — builds the pulsing dot `<span>` for active state
+- `setTrackButtonContent(button, isActive)` — sets button content safely
+- `createPlaceholderOption(text)` — creates an `<option>` element
+- `resetSelect(select, placeholder)` — clears and resets a `<select>`
+
+**Removed:** `escapeHtml()` function — no longer needed since all user-
+controlled text is set via `textContent` (which is inherently XSS-safe).
+
+### Remaining innerHTML: Lit Library Internals
+
+Two `innerHTML` assignments remain in the build output, both from Lit's
+template engine:
+
+```javascript
+// Lit's createElement — parses trusted HTML templates into <template> elements
+const s = T.createElement('template');
+return ((s.innerHTML = e), s);
+```
+
+This is Lit's standard template parsing pattern. Setting `innerHTML` on a
+`<template>` element is safe — template content is inert (no script
+execution). This is a third-party library internal that cannot be changed
+without forking Lit. AMO reviewers should recognize this as a standard Lit
+pattern.
+
+### Minimum Firefox Version Update
+
+Also bumped `strict_min_version` from `128.0` to `145.0` in
+`wxt.config.ts`.
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm test:unit` — 149/149 tests pass
+- `pnpm build:firefox` — successful
+- Build output: 0 `innerHTML` in extension code; 2 remaining are Lit
+  internals (1 in shared chunk, 1 in content script bundle)
+
+---
+
+## 2026-02-16 — Migrate kimai-widget and kimai-popup to Vanilla Web Components
+
+### Problem
+
+AMO validation flagged `innerHTML` usage from Lit's template engine internals.
+The content script bundle and popup bundle both included Lit's HTML template
+parser which uses `innerHTML` on `<template>` elements. While technically safe
+(template content is inert), AMO's static analysis cannot verify this and flags
+it as an unsafe assignment.
+
+Additionally, Lit's `_$Ev` lifecycle error (documented earlier) made it
+impossible to use Lit components injected directly into page DOM outside WXT's
+managed shadow root.
+
+### Decision: Migrate to Vanilla HTMLElement
+
+Replaced Lit-based `KimaiWidget` and `KimaiPopup` with plain `HTMLElement`
+subclasses. This eliminates ALL Lit imports from the content script and popup
+entry points.
+
+**Migration rules applied:**
+
+1. Extend `HTMLElement`, not `LitElement`
+2. Use `this.attachShadow({ mode: 'open' })` in constructor
+3. Styles injected as `<style>` element with `textContent` (copied from Lit
+   `static styles`)
+4. All DOM built with `document.createElement()`, `textContent`,
+   `appendChild()` — zero `innerHTML`
+5. Use `connectedCallback()` / `disconnectedCallback()` lifecycle hooks
+6. State changes update only affected DOM elements (no full re-render)
+7. Same custom element tag names, same public API
+8. Registration guarded: `if (typeof customElements !== 'undefined' && ...)`
+9. No imports from `lit`, `lit/decorators.js`, or `~/lib/safe-custom-element`
+
+### Changes
+
+| File                             | Change                                 |
+| -------------------------------- | -------------------------------------- |
+| `src/components/kimai-widget.ts` | Full rewrite: LitElement → HTMLElement |
+| `src/components/kimai-popup.ts`  | Full rewrite: LitElement → HTMLElement |
+
+### Architecture Notes
+
+**kimai-widget.ts:**
+
+- Builds DOM tree once in `connectedCallback()` via `_buildDOM()`
+- Stores references to mutable elements (`_collapseBtn`, `_body`, `_timerEl`,
+  `_taskPickerEl`, `_textarea`)
+- `_toggleCollapse()` updates only the body class and button text
+- `_syncTimerProperties()` sets properties directly on the timer element
+- Event listeners bound once, removed in `disconnectedCallback()`
+
+**kimai-popup.ts:**
+
+- Two render paths: `_renderNotConfigured()` and `_renderConfigured()`
+- `_render()` clears `_contentRoot` and rebuilds based on `_configured` state
+- Connection status updates via `_updateStatus()` which modifies only the
+  status element's class and text
+- Storage watcher on `activeTimesheet` maintained from original implementation
+- `browser.runtime.openOptionsPage()` call preserved for settings link
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm test:unit` — 149/149 tests pass
+- `pnpm build` — Chrome MV3 build succeeds (277 kB total)
+- Content script build: 0 `innerHTML` usage
+- Popup build: 0 `innerHTML` usage
+- Only remaining `innerHTML`: Lit internals in options page chunk (options page
+  components not yet migrated)
+
+---
+
+## 2026-02-16 — Migrate kimai-timer, kimai-task-picker, kimai-tag-input to Vanilla Web Components
+
+### Problem
+
+The three core UI components (`kimai-timer`, `kimai-task-picker`,
+`kimai-tag-input`) still used Lit (`LitElement`, `@property`, `@state`,
+`@query`, `html`/`css` tagged template literals, `@safeCustomElement`
+decorator). These Lit imports caused the bundler to include Lit's template
+engine in chunks shared by the content script and popup, which uses
+`innerHTML` internally for template parsing. AMO validation flags all
+`innerHTML` usage.
+
+### Decision: Same Migration Pattern as kimai-widget/kimai-popup
+
+Applied the identical vanilla HTMLElement migration pattern documented in the
+previous entry:
+
+1. Extend `HTMLElement`, not `LitElement`
+2. `this.attachShadow({ mode: 'open' })` in constructor
+3. CSS copied exactly from Lit `static styles` into a `const STYLES` string,
+   injected via `<style>` element with `textContent`
+4. All DOM built with `document.createElement()`, `textContent`,
+   `appendChild()` — zero `innerHTML`
+5. `connectedCallback()` / `disconnectedCallback()` lifecycle hooks
+6. Mutable elements stored as private refs, updated in `_render()` methods
+7. Same custom element tag names, same public API, same events dispatched
+8. Registration guarded: `if (typeof customElements !== 'undefined' && ...)`
+9. No imports from `lit`, `lit/decorators.js`, or `~/lib/safe-custom-element`
+10. Kept all imports from `~/lib/messages`, `~/lib/storage`, `~/lib/api/types`
+11. Exported `TaskSelection` interface from `kimai-task-picker.ts`
+12. Kept `declare global { interface HTMLElementTagNameMap }` blocks
+
+### Component-Specific Notes
+
+**kimai-timer.ts:**
+
+- DOM built once in constructor: `_timerDisplay`, `_descriptionEl`,
+  `_buttonEl`, `_errorEl`
+- Single click handler on button delegates to `_handleStart()` or
+  `_handleStop()` based on `_activeEntry` state
+- `_render()` updates timer text, description visibility, button class/text/
+  disabled state, error visibility
+- `activeTimesheet.watch()` triggers `_render()` on storage change
+- `_startTicking()` calls `_render()` every second via `setInterval`
+
+**kimai-task-picker.ts:**
+
+- Three label+select+loading-span groups built in constructor
+- `_populateSelect()` helper clears and rebuilds `<option>` elements for a
+  given data array — used for all three dropdowns
+- Loading state toggles `display` between the loading span and select element
+- Same cascading fetch pattern: customer change → fetch projects → project
+  change → fetch activities
+- Dispatches `task-selected` CustomEvent with same `TaskSelection` detail
+
+**kimai-tag-input.ts:**
+
+- Tags container with input built once in constructor
+- `_renderTags()` removes all tag chip spans (everything except the input),
+  then rebuilds from `_tags` array using `insertBefore(tagSpan, this._input)`
+- `_renderSuggestions()` clears and rebuilds the suggestions dropdown
+- Debounced autocomplete unchanged (300ms timer)
+- `\u00D7` character used for the remove button (same as `&times;` in the
+  Lit template)
+- Blur handler with 200ms `setTimeout` preserved for click-before-blur timing
+
+### Changes
+
+| File                                  | Change                                 |
+| ------------------------------------- | -------------------------------------- |
+| `src/components/kimai-timer.ts`       | Full rewrite: LitElement → HTMLElement |
+| `src/components/kimai-task-picker.ts` | Full rewrite: LitElement → HTMLElement |
+| `src/components/kimai-tag-input.ts`   | Full rewrite: LitElement → HTMLElement |
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm test` — 149/149 tests pass
+- `pnpm build` — Chrome MV3 build succeeds (280 kB total)
+- All three migrated files: 0 imports from `lit` or `lit/decorators.js`
+- All three migrated files: 0 `innerHTML` usage
+- Build output `innerHTML` only in options page chunk (Lit components not yet
+  migrated: kimai-options, kimai-profile-manager, kimai-pattern-manager,
+  kimai-debug-profile-editor)
+
+---
+
+## 2026-02-16 — Migrate Options Page Components to Vanilla Web Components
+
+### Problem
+
+The four remaining Lit-based components in the options page
+(`kimai-options`, `kimai-profile-manager`, `kimai-pattern-manager`,
+`kimai-debug-profile-editor`) kept Lit's template engine in the options
+chunk, producing `innerHTML` usage in the build output. To achieve zero
+`innerHTML` in the entire extension build, these must also be migrated.
+
+### Decision: Same Vanilla HTMLElement Pattern
+
+Applied the identical migration pattern used for the content script and
+popup components:
+
+1. Extend `HTMLElement`, not `LitElement`
+2. `this.attachShadow({ mode: 'open' })` in constructor
+3. CSS copied exactly from Lit `static styles` into a `<style>` element
+   with `textContent`
+4. All DOM built with `document.createElement()`, `textContent`,
+   `appendChild()` — zero `innerHTML`
+5. `connectedCallback()` lifecycle hooks for async init
+6. State changes update only affected DOM elements via private `_render()`
+7. Same custom element tag names, same public API, same events dispatched
+8. Registration guarded: `if (typeof customElements !== 'undefined' && ...)`
+9. No imports from `lit`, `lit/decorators.js`, or `~/lib/safe-custom-element`
+10. Kept all non-Lit imports unchanged
+11. Kept `declare global { interface HTMLElementTagNameMap }` blocks
+
+### Component-Specific Notes
+
+**kimai-options.ts:**
+
+- DOM built once in constructor: card with header, URL/token input fields,
+  save/test buttons, status message, debug toggle
+- `_render()` updates button disabled/text states and status message
+  visibility/class/text
+- `debugMode.watch()` updates checkbox state externally
+- `connectedCallback()` reads stored values and sets input values
+
+**kimai-profile-manager.ts (627 lines → largest component):**
+
+- Three sections built in constructor: installed list, registry section
+  (hidden by default), status message
+- `_buildInstalledProfileCard()` builds a complete card for each profile
+  with toggle switch, remove button, domain tags with remove buttons,
+  and conditional add-domain input row
+- `_buildRegistryEntryCard()` builds registry entry cards with install
+  button state reflecting installed/installing status
+- `_renderInstalledList()` and `_renderRegistryList()` clear their
+  containers and rebuild from data arrays
+- `_formatVersionRange()` preserved: "18.0+" or "16.0 – 18.x"
+- En-dash character `\u2013` used directly (equivalent to `–`)
+
+**kimai-pattern-manager.ts:**
+
+- Pattern list built dynamically via `_buildPatternCard()` for each entry
+- Settings line uses `\u2192` (→) and `\u00A0` (nbsp) for the Customer
+  → Project → Activity display
+- Inherit upstream panel built conditionally when `_expandedPattern`
+  matches the pattern, with upstream targets from `generatePatterns()`
+- "exists" badge and "Copy"/"Overwrite" button text based on
+  `existingPatterns` set
+
+**kimai-debug-profile-editor.ts:**
+
+- YAML textarea with Tab-to-indent handling preserved
+- `_validate()` uses `parseProfileYaml()` for live validation, stores
+  parsed selectors for preview
+- Version display uses `\u2013` (en-dash) for range: "16.0 – 18.x"
+- Selector preview rebuilt in `_render()` by clearing and rebuilding
+  `<dl>` with `<dt>`/`<dd>` pairs
+- `PROFILE_TEMPLATE` constant preserved for template button
+
+### Changes
+
+| File                                           | Change                                 |
+| ---------------------------------------------- | -------------------------------------- |
+| `src/components/kimai-options.ts`              | Full rewrite: LitElement → HTMLElement |
+| `src/components/kimai-profile-manager.ts`      | Full rewrite: LitElement → HTMLElement |
+| `src/components/kimai-pattern-manager.ts`      | Full rewrite: LitElement → HTMLElement |
+| `src/components/kimai-debug-profile-editor.ts` | Full rewrite: LitElement → HTMLElement |
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm test` — 149/149 tests pass
+- `pnpm build` — Chrome MV3 build succeeds (267 kB total)
+- All four migrated files: 0 imports from `lit` or `lit/decorators.js`
+- All four migrated files: 0 `innerHTML` usage
+- Build output chunks: 0 `innerHTML` usage — Lit fully eliminated from
+  the options page bundle
+
+---
+
+## 2026-02-16 — Lit Removal Cleanup: Delete Dead Code & Remove Dependency
+
+### Problem
+
+After migrating all 9 components from Lit to vanilla `HTMLElement`, several
+cleanup tasks remained:
+
+1. `src/components/kimai-track-button.ts` — dead code (Lit component replaced
+   by plain DOM buttons in `content.ts`, never imported by any file)
+2. `src/lib/safe-custom-element.ts` — Lit-specific decorator helper, no longer
+   needed since all components now use guarded `customElements.define()` directly
+3. `lit` dependency in `package.json` — no longer imported anywhere
+
+### Changes
+
+| File                                   | Change                                         |
+| -------------------------------------- | ---------------------------------------------- |
+| `src/components/kimai-track-button.ts` | **Deleted** — orphaned dead code               |
+| `src/lib/safe-custom-element.ts`       | **Deleted** — no longer used                   |
+| `package.json`                         | Removed `lit` dependency via `pnpm remove lit` |
+
+### Verification
+
+After cleanup:
+
+- **Zero** remaining imports of `lit`, `lit/decorators.js`, or
+  `safe-custom-element` in `src/` or `tests/`
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm test` — 149/149 tests pass
+- `pnpm build:firefox` — successful (267 kB total)
+- **Zero `innerHTML`** in entire Firefox build output (all `.js` files under
+  `.output/firefox-mv3/`)
+
+### Summary: Lit Framework Fully Removed
+
+The Lit web component framework has been completely eliminated from the
+project:
+
+- **9 components** migrated from `LitElement` to vanilla `HTMLElement`
+- **2 dead files** deleted (`kimai-track-button.ts`, `safe-custom-element.ts`)
+- **`lit` npm package** removed from dependencies (saves ~5 KB min+gzip from
+  every bundle that previously imported it)
+- **Build output** contains zero `innerHTML` assignments — the hard AMO
+  compliance requirement is met
+- **All 149 tests** continue to pass with no changes to test files
+- **Bundle size** reduced from 284 kB to 267 kB (Chrome MV3 total)

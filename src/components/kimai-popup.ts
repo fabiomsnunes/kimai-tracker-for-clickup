@@ -1,9 +1,8 @@
 /**
  * Popup component — quick actions and timer display in the extension popup.
+ *
+ * Vanilla HTMLElement implementation (no Lit dependency).
  */
-
-import { LitElement, html, css } from 'lit';
-import { customElement, state } from 'lit/decorators.js';
 
 import { sendMessage } from '~/lib/messages';
 import { activeTimesheet, kimaiBaseUrl } from '~/lib/storage';
@@ -15,132 +14,161 @@ import './kimai-timer';
 import './kimai-task-picker';
 import './kimai-tag-input';
 
-@customElement('kimai-popup')
-export class KimaiPopup extends LitElement {
-  static styles = css`
-    :host {
-      display: block;
-    }
+const POPUP_STYLES = `
+  :host {
+    display: block;
+  }
 
-    .header {
-      background: #1e293b;
-      color: white;
-      padding: 12px 16px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
+  .header {
+    background: #1e293b;
+    color: white;
+    padding: 12px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
 
-    .header-title {
-      font-size: 15px;
-      font-weight: 600;
-    }
+  .header-title {
+    font-size: 15px;
+    font-weight: 600;
+  }
 
-    .header-link {
-      color: #94a3b8;
-      text-decoration: none;
-      font-size: 12px;
-    }
+  .header-link {
+    color: #94a3b8;
+    text-decoration: none;
+    font-size: 12px;
+    cursor: pointer;
+  }
 
-    .header-link:hover {
-      color: white;
-    }
+  .header-link:hover {
+    color: white;
+  }
 
-    .body {
-      padding: 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
+  .body {
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
 
-    .timer-section {
-      padding-bottom: 12px;
-      border-bottom: 1px solid #e2e8f0;
-    }
+  .timer-section {
+    padding-bottom: 12px;
+    border-bottom: 1px solid #e2e8f0;
+  }
 
-    .not-configured {
-      padding: 24px 16px;
-      text-align: center;
-      color: #64748b;
-      font-size: 13px;
-    }
+  .not-configured {
+    padding: 24px 16px;
+    text-align: center;
+    color: #64748b;
+    font-size: 13px;
+  }
 
-    .not-configured a {
-      color: #3b82f6;
-      text-decoration: none;
-      font-weight: 500;
-    }
+  .not-configured a {
+    color: #3b82f6;
+    text-decoration: none;
+    font-weight: 500;
+    cursor: pointer;
+  }
 
-    .not-configured a:hover {
-      text-decoration: underline;
-    }
+  .not-configured a:hover {
+    text-decoration: underline;
+  }
 
-    .status {
-      font-size: 12px;
-      color: #94a3b8;
-      text-align: center;
-      padding-top: 8px;
-    }
+  .status {
+    font-size: 12px;
+    color: #94a3b8;
+    text-align: center;
+    padding-top: 8px;
+  }
 
-    .status.connected {
-      color: #22c55e;
-    }
+  .status.connected {
+    color: #22c55e;
+  }
 
-    .status.error {
-      color: #ef4444;
-    }
+  .status.error {
+    color: #ef4444;
+  }
 
-    .description-input {
-      width: 100%;
-      padding: 6px 8px;
-      border: 1px solid #cbd5e1;
-      border-radius: 4px;
-      font-size: 13px;
-      font-family: inherit;
-      resize: none;
-      box-sizing: border-box;
-    }
+  .description-input {
+    width: 100%;
+    padding: 6px 8px;
+    border: 1px solid #cbd5e1;
+    border-radius: 4px;
+    font-size: 13px;
+    font-family: inherit;
+    resize: none;
+    box-sizing: border-box;
+  }
 
-    .description-input:focus {
-      outline: none;
-      border-color: #3b82f6;
-      box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
-    }
+  .description-input:focus {
+    outline: none;
+    border-color: #3b82f6;
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+  }
 
-    .section-label {
-      font-size: 12px;
-      font-weight: 500;
-      color: #64748b;
-      margin-bottom: 4px;
-    }
+  .section-label {
+    font-size: 12px;
+    font-weight: 500;
+    color: #64748b;
+    margin-bottom: 4px;
+  }
 
-    .settings-link {
-      display: block;
-      text-align: center;
-      padding: 8px;
-      color: #64748b;
-      text-decoration: none;
-      font-size: 12px;
-      border-top: 1px solid #e2e8f0;
-    }
+  .settings-link {
+    display: block;
+    text-align: center;
+    padding: 8px;
+    color: #64748b;
+    text-decoration: none;
+    font-size: 12px;
+    border-top: 1px solid #e2e8f0;
+    cursor: pointer;
+  }
 
-    .settings-link:hover {
-      color: #3b82f6;
-    }
-  `;
+  .settings-link:hover {
+    color: #3b82f6;
+  }
+`;
 
-  @state() private _configured = false;
-  @state() private _connectionStatus: 'checking' | 'connected' | 'error' = 'checking';
-  @state() private _activeEntry: TimesheetEntry | null = null;
-  @state() private _projectId: number | null = null;
-  @state() private _activityId: number | null = null;
-  @state() private _description = '';
+export class KimaiPopup extends HTMLElement {
+  private _configured = false;
+  private _connectionStatus: 'checking' | 'connected' | 'error' = 'checking';
+  private _activeEntry: TimesheetEntry | null = null;
+  private _projectId: number | null = null;
+  private _activityId: number | null = null;
+  private _description = '';
 
   private _unwatchStorage: (() => void) | null = null;
 
-  override async connectedCallback() {
-    super.connectedCallback();
+  // DOM references (only available when configured)
+  private _contentRoot!: HTMLElement;
+  private _timerEl: HTMLElement | null = null;
+  private _taskPickerEl: HTMLElement | null = null;
+  private _textarea: HTMLTextAreaElement | null = null;
+  private _statusEl: HTMLDivElement | null = null;
 
+  // Bound handlers
+  private _boundOnTaskSelected = this._onTaskSelected.bind(this);
+  private _boundOnDescriptionInput = this._onDescriptionInput.bind(this);
+  private _boundOpenOptions = this._openOptions.bind(this);
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' });
+  }
+
+  async connectedCallback(): Promise<void> {
+    const shadow = this.shadowRoot!;
+
+    // Styles
+    const style = document.createElement('style');
+    style.textContent = POPUP_STYLES;
+    shadow.appendChild(style);
+
+    // Content root — will be rebuilt on state changes
+    this._contentRoot = document.createElement('div');
+    shadow.appendChild(this._contentRoot);
+
+    // Check configuration
     const baseUrl = await kimaiBaseUrl.getValue();
     this._configured = !!baseUrl;
 
@@ -154,94 +182,222 @@ export class KimaiPopup extends LitElement {
 
     const current = await activeTimesheet.getValue();
     this._activeEntry = current;
+
+    // Build initial DOM
+    this._render();
   }
 
-  override disconnectedCallback() {
-    super.disconnectedCallback();
+  disconnectedCallback(): void {
     if (this._unwatchStorage) {
       this._unwatchStorage();
+      this._unwatchStorage = null;
+    }
+    this._removeListeners();
+  }
+
+  private _removeListeners(): void {
+    if (this._taskPickerEl) {
+      this._taskPickerEl.removeEventListener(
+        'task-selected',
+        this._boundOnTaskSelected as EventListener,
+      );
+    }
+    if (this._textarea) {
+      this._textarea.removeEventListener('input', this._boundOnDescriptionInput);
     }
   }
 
-  private async _checkConnection() {
+  private async _checkConnection(): Promise<void> {
     this._connectionStatus = 'checking';
+    this._updateStatus();
     const result = await sendMessage({ type: 'TestConnection' });
     this._connectionStatus = result.error ? 'error' : 'connected';
+    this._updateStatus();
   }
 
-  private _onTaskSelected(e: CustomEvent<TaskSelection>) {
+  private _onTaskSelected(e: CustomEvent<TaskSelection>): void {
     this._projectId = e.detail.projectId;
     this._activityId = e.detail.activityId;
+    this._syncTimerProperties();
   }
 
-  private _onDescriptionInput(e: Event) {
+  private _onDescriptionInput(e: Event): void {
     const textarea = e.target as HTMLTextAreaElement;
     this._description = textarea.value;
+    this._syncTimerProperties();
   }
 
-  private _openOptions() {
+  private _openOptions(): void {
     browser.runtime.openOptionsPage();
   }
 
-  render() {
-    if (!this._configured) {
-      return html`
-        <div class="header">
-          <span class="header-title">Kimai</span>
-        </div>
-        <div class="not-configured">
-          <p>Not configured yet.</p>
-          <p>
-            <a href="#" @click=${this._openOptions}>Open Settings</a> to set your Kimai URL and API
-            token.
-          </p>
-        </div>
-      `;
-    }
-
-    return html`
-      <div class="header">
-        <span class="header-title">Kimai</span>
-        <a class="header-link" href="#" @click=${this._openOptions}>Settings</a>
-      </div>
-
-      <div class="body">
-        <div class="timer-section">
-          <kimai-timer
-            .projectId=${this._projectId ?? undefined}
-            .activityId=${this._activityId ?? undefined}
-            .description=${this._description}
-          ></kimai-timer>
-        </div>
-
-        <kimai-task-picker @task-selected=${this._onTaskSelected}></kimai-task-picker>
-
-        <div>
-          <div class="section-label">Description</div>
-          <textarea
-            class="description-input"
-            rows="2"
-            placeholder="What are you working on?"
-            .value=${this._description}
-            @input=${this._onDescriptionInput}
-          ></textarea>
-        </div>
-
-        <div>
-          <div class="section-label">Tags</div>
-          <kimai-tag-input></kimai-tag-input>
-        </div>
-
-        <div class="status ${this._connectionStatus}">
-          ${this._connectionStatus === 'checking'
-            ? 'Checking connection...'
-            : this._connectionStatus === 'connected'
-              ? 'Connected'
-              : 'Connection failed'}
-        </div>
-      </div>
-    `;
+  private _syncTimerProperties(): void {
+    if (!this._timerEl) return;
+    const timer = this._timerEl as unknown as {
+      projectId?: number;
+      activityId?: number;
+      description: string;
+    };
+    timer.projectId = this._projectId ?? undefined;
+    timer.activityId = this._activityId ?? undefined;
+    timer.description = this._description;
   }
+
+  private _updateStatus(): void {
+    if (!this._statusEl) return;
+    this._statusEl.className = 'status';
+    if (this._connectionStatus !== 'checking') {
+      this._statusEl.classList.add(this._connectionStatus);
+    }
+    switch (this._connectionStatus) {
+      case 'checking':
+        this._statusEl.textContent = 'Checking connection...';
+        break;
+      case 'connected':
+        this._statusEl.textContent = 'Connected';
+        break;
+      case 'error':
+        this._statusEl.textContent = 'Connection failed';
+        break;
+    }
+  }
+
+  private _render(): void {
+    // Clean up existing listeners before rebuilding
+    this._removeListeners();
+
+    // Clear content root
+    this._contentRoot.textContent = '';
+
+    if (!this._configured) {
+      this._renderNotConfigured();
+    } else {
+      this._renderConfigured();
+    }
+  }
+
+  private _renderNotConfigured(): void {
+    // Header (no settings link)
+    const header = document.createElement('div');
+    header.className = 'header';
+
+    const headerTitle = document.createElement('span');
+    headerTitle.className = 'header-title';
+    headerTitle.textContent = 'Kimai';
+    header.appendChild(headerTitle);
+
+    // Not configured message
+    const notConfigured = document.createElement('div');
+    notConfigured.className = 'not-configured';
+
+    const p1 = document.createElement('p');
+    p1.textContent = 'Not configured yet.';
+
+    const p2 = document.createElement('p');
+    const link = document.createElement('a');
+    link.href = '#';
+    link.textContent = 'Open Settings';
+    link.addEventListener('click', this._boundOpenOptions);
+    p2.appendChild(link);
+    p2.appendChild(document.createTextNode(' to set your Kimai URL and API token.'));
+
+    notConfigured.appendChild(p1);
+    notConfigured.appendChild(p2);
+
+    this._contentRoot.appendChild(header);
+    this._contentRoot.appendChild(notConfigured);
+  }
+
+  private _renderConfigured(): void {
+    // Header with settings link
+    const header = document.createElement('div');
+    header.className = 'header';
+
+    const headerTitle = document.createElement('span');
+    headerTitle.className = 'header-title';
+    headerTitle.textContent = 'Kimai';
+
+    const settingsLink = document.createElement('a');
+    settingsLink.className = 'header-link';
+    settingsLink.href = '#';
+    settingsLink.textContent = 'Settings';
+    settingsLink.addEventListener('click', this._boundOpenOptions);
+
+    header.appendChild(headerTitle);
+    header.appendChild(settingsLink);
+
+    // Body
+    const body = document.createElement('div');
+    body.className = 'body';
+
+    // Timer section
+    const timerSection = document.createElement('div');
+    timerSection.className = 'timer-section';
+
+    this._timerEl = document.createElement('kimai-timer');
+    timerSection.appendChild(this._timerEl);
+
+    // Task picker
+    this._taskPickerEl = document.createElement('kimai-task-picker');
+    this._taskPickerEl.addEventListener(
+      'task-selected',
+      this._boundOnTaskSelected as EventListener,
+    );
+
+    // Description section
+    const descSection = document.createElement('div');
+
+    const descLabel = document.createElement('div');
+    descLabel.className = 'section-label';
+    descLabel.textContent = 'Description';
+
+    this._textarea = document.createElement('textarea');
+    this._textarea.className = 'description-input';
+    this._textarea.rows = 2;
+    this._textarea.placeholder = 'What are you working on?';
+    this._textarea.value = this._description;
+    this._textarea.addEventListener('input', this._boundOnDescriptionInput);
+
+    descSection.appendChild(descLabel);
+    descSection.appendChild(this._textarea);
+
+    // Tags section
+    const tagsSection = document.createElement('div');
+
+    const tagsLabel = document.createElement('div');
+    tagsLabel.className = 'section-label';
+    tagsLabel.textContent = 'Tags';
+
+    const tagInput = document.createElement('kimai-tag-input');
+    tagsSection.appendChild(tagsLabel);
+    tagsSection.appendChild(tagInput);
+
+    // Status
+    this._statusEl = document.createElement('div');
+    this._statusEl.className = 'status';
+    this._updateStatus();
+
+    // Assemble body
+    body.appendChild(timerSection);
+    body.appendChild(this._taskPickerEl);
+    body.appendChild(descSection);
+    body.appendChild(tagsSection);
+    body.appendChild(this._statusEl);
+
+    this._contentRoot.appendChild(header);
+    this._contentRoot.appendChild(body);
+
+    // Sync timer properties with current state
+    this._syncTimerProperties();
+  }
+}
+
+if (
+  typeof customElements !== 'undefined' &&
+  customElements !== null &&
+  !customElements.get('kimai-popup')
+) {
+  customElements.define('kimai-popup', KimaiPopup);
 }
 
 declare global {

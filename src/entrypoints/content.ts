@@ -330,10 +330,44 @@ function ensureTrackButtonStyles(): void {
   document.head.appendChild(style);
 }
 
-const PLAY_ICON = `<svg viewBox="0 0 16 16" fill="currentColor">
-  <circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.5"/>
-  <polygon points="6.5,4.5 12,8 6.5,11.5"/>
-</svg>`;
+/** Create a play icon SVG element using DOM APIs. */
+function createPlayIcon(): SVGSVGElement {
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('fill', 'currentColor');
+  const circle = document.createElementNS(SVG_NS, 'circle');
+  circle.setAttribute('cx', '8');
+  circle.setAttribute('cy', '8');
+  circle.setAttribute('r', '7');
+  circle.setAttribute('fill', 'none');
+  circle.setAttribute('stroke', 'currentColor');
+  circle.setAttribute('stroke-width', '1.5');
+  const polygon = document.createElementNS(SVG_NS, 'polygon');
+  polygon.setAttribute('points', '6.5,4.5 12,8 6.5,11.5');
+  svg.appendChild(circle);
+  svg.appendChild(polygon);
+  return svg;
+}
+
+/** Create a pulsing dot span element for the active state. */
+function createActiveDot(): HTMLSpanElement {
+  const dot = document.createElement('span');
+  dot.className = 'kimai-dot';
+  return dot;
+}
+
+/** Set a track button's content to either "Track" (with play icon) or "Stop" (with dot). */
+function setTrackButtonContent(button: HTMLButtonElement, isActive: boolean): void {
+  button.textContent = '';
+  if (isActive) {
+    button.appendChild(createActiveDot());
+    button.appendChild(document.createTextNode(' Stop'));
+  } else {
+    button.appendChild(createPlayIcon());
+    button.appendChild(document.createTextNode(' Track'));
+  }
+}
 
 /**
  * Inject a plain HTML tracking button next to or inside an anchor element.
@@ -357,7 +391,7 @@ function injectTrackButton(item: PageMatchItem): void {
   button.dataset['issueId'] = item.issueId;
   button.dataset['issueTitle'] = item.issueTitle;
   button.title = `Track time for ${item.issueId}: ${item.issueTitle}`;
-  button.innerHTML = `${PLAY_ICON} Track`;
+  setTrackButtonContent(button, false);
 
   // Click handler: stop if active, dispatch track-request otherwise
   // stopPropagation + preventDefault prevent the click from reaching
@@ -587,9 +621,17 @@ async function showTrackDialog(
   // --- Header ---
   const header = document.createElement('div');
   header.className = 'dialog-header';
-  header.innerHTML =
-    `<h3>Start Time Tracking</h3>` +
-    `<div class="issue-info"><span class="issue-id">${escapeHtml(issueId)}</span> ${escapeHtml(issueTitle)}</div>`;
+  const headerTitle = document.createElement('h3');
+  headerTitle.textContent = 'Start Time Tracking';
+  const issueInfo = document.createElement('div');
+  issueInfo.className = 'issue-info';
+  const issueIdSpan = document.createElement('span');
+  issueIdSpan.className = 'issue-id';
+  issueIdSpan.textContent = issueId;
+  issueInfo.appendChild(issueIdSpan);
+  issueInfo.appendChild(document.createTextNode(` ${issueTitle}`));
+  header.appendChild(headerTitle);
+  header.appendChild(issueInfo);
 
   // --- Body ---
   const body = document.createElement('div');
@@ -668,13 +710,18 @@ async function showTrackDialog(
   }
 
   function renderSavedView() {
-    body.innerHTML = '';
+    body.textContent = '';
 
     const info = document.createElement('div');
     info.className = 'saved-info';
-    info.innerHTML =
-      `<div class="saved-label">Previously used settings</div>` +
-      `<div class="saved-detail">${escapeHtml(selectedCustomerName)} / ${escapeHtml(selectedProjectName)} / ${escapeHtml(selectedActivityName)}</div>`;
+    const savedLabel = document.createElement('div');
+    savedLabel.className = 'saved-label';
+    savedLabel.textContent = 'Previously used settings';
+    const savedDetail = document.createElement('div');
+    savedDetail.className = 'saved-detail';
+    savedDetail.textContent = `${selectedCustomerName} / ${selectedProjectName} / ${selectedActivityName}`;
+    info.appendChild(savedLabel);
+    info.appendChild(savedDetail);
     body.appendChild(info);
 
     const changeLink = document.createElement('button');
@@ -686,14 +733,28 @@ async function showTrackDialog(
     updateStartButton();
   }
 
+  /** Create a placeholder <option> element for a select dropdown. */
+  function createPlaceholderOption(text: string): HTMLOptionElement {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = text;
+    return opt;
+  }
+
+  /** Reset a select element to show only a placeholder option. */
+  function resetSelect(select: HTMLSelectElement, placeholder: string): void {
+    select.textContent = '';
+    select.appendChild(createPlaceholderOption(placeholder));
+  }
+
   function renderDropdownView() {
-    body.innerHTML = '';
+    body.textContent = '';
 
     // Customer dropdown
     const customerLabel = document.createElement('label');
     customerLabel.textContent = 'Customer';
     const customerSelect = document.createElement('select');
-    customerSelect.innerHTML = '<option value="">-- Select customer --</option>';
+    resetSelect(customerSelect, '-- Select customer --');
     customerLabel.appendChild(customerSelect);
     body.appendChild(customerLabel);
 
@@ -701,7 +762,7 @@ async function showTrackDialog(
     const projectLabel = document.createElement('label');
     projectLabel.textContent = 'Project';
     const projectSelect = document.createElement('select');
-    projectSelect.innerHTML = '<option value="">-- Select project --</option>';
+    resetSelect(projectSelect, '-- Select project --');
     projectSelect.disabled = true;
     projectLabel.appendChild(projectSelect);
     body.appendChild(projectLabel);
@@ -710,7 +771,7 @@ async function showTrackDialog(
     const activityLabel = document.createElement('label');
     activityLabel.textContent = 'Activity';
     const activitySelect = document.createElement('select');
-    activitySelect.innerHTML = '<option value="">-- Select activity --</option>';
+    resetSelect(activitySelect, '-- Select activity --');
     activitySelect.disabled = true;
     activityLabel.appendChild(activitySelect);
     body.appendChild(activityLabel);
@@ -728,15 +789,15 @@ async function showTrackDialog(
 
     // Fetch and populate customers
     void (async () => {
-      customerSelect.innerHTML = '<option value="">Loading...</option>';
+      resetSelect(customerSelect, 'Loading...');
       const result = await sendMessage({ type: 'FetchCustomers' });
       if (result.error) {
         showError(result.error);
-        customerSelect.innerHTML = '<option value="">-- Select customer --</option>';
+        resetSelect(customerSelect, '-- Select customer --');
         return;
       }
       const customers: Customer[] = result.data ?? [];
-      customerSelect.innerHTML = '<option value="">-- Select customer --</option>';
+      resetSelect(customerSelect, '-- Select customer --');
       for (const c of customers) {
         const opt = document.createElement('option');
         opt.value = String(c.id);
@@ -760,9 +821,9 @@ async function showTrackDialog(
         selectedProjectName = '';
         selectedActivityId = null;
         selectedActivityName = '';
-        projectSelect.innerHTML = '<option value="">-- Select project --</option>';
+        resetSelect(projectSelect, '-- Select project --');
         projectSelect.disabled = true;
-        activitySelect.innerHTML = '<option value="">-- Select activity --</option>';
+        resetSelect(activitySelect, '-- Select activity --');
         activitySelect.disabled = true;
         updateStartButton();
         return;
@@ -774,23 +835,23 @@ async function showTrackDialog(
       selectedProjectName = '';
       selectedActivityId = null;
       selectedActivityName = '';
-      activitySelect.innerHTML = '<option value="">-- Select activity --</option>';
+      resetSelect(activitySelect, '-- Select activity --');
       activitySelect.disabled = true;
       updateStartButton();
       void fetchProjects(selectedCustomerId, []);
     });
 
     async function fetchProjects(customerId: number, _customers: Customer[]) {
-      projectSelect.innerHTML = '<option value="">Loading...</option>';
+      resetSelect(projectSelect, 'Loading...');
       projectSelect.disabled = true;
       const result = await sendMessage({ type: 'FetchProjects', customer: customerId });
       if (result.error) {
         showError(result.error);
-        projectSelect.innerHTML = '<option value="">-- Select project --</option>';
+        resetSelect(projectSelect, '-- Select project --');
         return;
       }
       const projects: Project[] = result.data ?? [];
-      projectSelect.innerHTML = '<option value="">-- Select project --</option>';
+      resetSelect(projectSelect, '-- Select project --');
       projectSelect.disabled = false;
       for (const p of projects) {
         const opt = document.createElement('option');
@@ -813,7 +874,7 @@ async function showTrackDialog(
         selectedProjectName = '';
         selectedActivityId = null;
         selectedActivityName = '';
-        activitySelect.innerHTML = '<option value="">-- Select activity --</option>';
+        resetSelect(activitySelect, '-- Select activity --');
         activitySelect.disabled = true;
         updateStartButton();
         return;
@@ -828,16 +889,16 @@ async function showTrackDialog(
     });
 
     async function fetchActivities(projectId: number) {
-      activitySelect.innerHTML = '<option value="">Loading...</option>';
+      resetSelect(activitySelect, 'Loading...');
       activitySelect.disabled = true;
       const result = await sendMessage({ type: 'FetchActivities', project: projectId });
       if (result.error) {
         showError(result.error);
-        activitySelect.innerHTML = '<option value="">-- Select activity --</option>';
+        resetSelect(activitySelect, '-- Select activity --');
         return;
       }
       const activities: Activity[] = result.data ?? [];
-      activitySelect.innerHTML = '<option value="">-- Select activity --</option>';
+      resetSelect(activitySelect, '-- Select activity --');
       activitySelect.disabled = false;
       for (const a of activities) {
         const opt = document.createElement('option');
@@ -869,13 +930,6 @@ async function showTrackDialog(
 
     updateStartButton();
   }
-}
-
-/** Escape HTML entities to prevent XSS when building innerHTML. */
-function escapeHtml(text: string): string {
-  const div = document.createElement('div');
-  div.appendChild(document.createTextNode(text));
-  return div.innerHTML;
 }
 
 /** Close the currently open track dialog. */
@@ -958,7 +1012,7 @@ async function updateTrackButtonState(button: HTMLButtonElement): Promise<void> 
   button.title = isActive
     ? `Stop tracking ${issueId}`
     : `Track time for ${issueId}: ${button.dataset['issueTitle'] ?? ''}`;
-  button.innerHTML = isActive ? '<span class="kimai-dot"></span> Stop' : `${PLAY_ICON} Track`;
+  setTrackButtonContent(button, isActive);
 }
 
 // ---------------------------------------------------------------------------
@@ -1007,7 +1061,7 @@ function getOverlayContainer(): HTMLElement {
     document.body.appendChild(container);
   }
   // Clear existing labels
-  container.innerHTML = '';
+  container.textContent = '';
   return container;
 }
 
