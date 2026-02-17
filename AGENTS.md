@@ -36,20 +36,25 @@ Injects Shadow DOM widgets into web pages for starting/stopping timesheets via t
 - **Linting:** ESLint + Prettier
 - **State:** @wxt-dev/storage for cross-context persistence, Lit reactive state for UI
 
-## Build & Dev Commands
+## Commands
+
+For all commands, always use docker to run them. This avoids the need to install Node/npm locally. Try using existing images instead of building your own.
+
+### Build & Dev Commands
 
 ```bash
 pnpm install                # Install dependencies
-pnpm dev                    # Dev mode with HMR (opens Chrome by default)
-pnpm dev:firefox            # Dev mode targeting Firefox
-pnpm build                  # Production build (all browsers)
+pnpm dev                    # Dev mode with HMR (Chrome + Firefox in parallel)
+pnpm dev:chrome             # Dev mode targeting Chrome only
+pnpm dev:firefox            # Dev mode targeting Firefox only
+pnpm build                  # Production build (Chrome + Firefox sequentially)
 pnpm build:chrome           # Production build for Chrome only
 pnpm build:firefox          # Production build for Firefox only
-pnpm zip                    # Build + create distributable .zip
+pnpm zip                    # Build + create distributable .zip (both browsers)
 pnpm postinstall            # WXT setup (runs automatically after install)
 ```
 
-## Test Commands
+### Test Commands
 
 ```bash
 pnpm test                   # Run all tests
@@ -60,7 +65,7 @@ pnpm vitest run -t "should stop active timer"   # Run tests matching name patter
 pnpm vitest --watch         # Watch mode for unit tests
 ```
 
-## Lint & Format
+### Lint & Format
 
 ```bash
 pnpm lint                   # ESLint check

@@ -2865,3 +2865,37 @@ project:
   compliance requirement is met
 - **All 149 tests** continue to pass with no changes to test files
 - **Bundle size** reduced from 284 kB to 267 kB (Chrome MV3 total)
+
+---
+
+## 2026-02-17 — Fix: Build and Dev Commands Target Both Browsers
+
+### Problem
+
+`pnpm build` only built for Chrome (the WXT default). `pnpm dev` also only
+targeted Chrome. The project is a cross-browser extension (Chrome + Firefox),
+so the top-level commands should target both browsers.
+
+### Fix
+
+Updated `package.json` scripts:
+
+| Script       | Before            | After                                                             |
+| ------------ | ----------------- | ----------------------------------------------------------------- |
+| `dev`        | `wxt`             | `wxt --browser chrome & wxt --browser firefox & wait`             |
+| `dev:chrome` | _(did not exist)_ | `wxt --browser chrome`                                            |
+| `build`      | `wxt build`       | `wxt build --browser chrome && wxt build --browser firefox --mv3` |
+| `zip`        | `wxt zip`         | `wxt zip --browser chrome && wxt zip --browser firefox --mv3`     |
+
+- `dev` runs both browsers in parallel using shell background jobs (`&`) with
+  `wait` so the process doesn't exit until both dev servers stop.
+- `dev:chrome` added as the single-browser counterpart to `dev:firefox`.
+- `build` and `zip` run sequentially (`&&`) because each writes to a separate
+  `.output/` subdirectory and sequential execution avoids any resource contention.
+- `build:chrome`, `build:firefox`, `dev:firefox` unchanged.
+
+Also updated AGENTS.md to document the corrected command list.
+
+### Verification
+
+- `pnpm build` — Chrome MV3 + Firefox MV3 both build successfully (267 kB each)
