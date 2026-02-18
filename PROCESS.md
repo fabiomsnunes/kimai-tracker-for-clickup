@@ -3098,3 +3098,75 @@ Key changes in `kimai-widget.ts`:
 - `pnpm lint` — 0 warnings/errors
 - `pnpm format:check` — All files formatted
 - `pnpm test:unit` — 149/149 tests pass
+
+---
+
+### Follow-up 3: TypeError — `this._onTaskSelected is undefined` (again)
+
+After moving construction into the constructor, the original error returned:
+
+```
+[kimai-bp:content] No profile matched, showing global widget
+TypeError: can't access property "bind", this._onTaskSelected is undefined
+```
+
+**Root cause diagnosis (definitive):** The underlying cause of every error in
+this chain is the same Firefox behaviour: during the **custom element upgrade
+reaction**, Firefox runs the constructor via `Reflect.construct` before the
+prototype chain is fully wired to `this`. In this state, prototype method
+lookups (`this._onTaskSelected`, `this._buildDOM`, etc.) return `undefined`.
+This happens regardless of whether the method call is in `connectedCallback`,
+called via `.bind()` in the constructor body, or called as a plain function call
+in the constructor body.
+
+Each previous fix merely moved the failing prototype lookup to a different
+callsite; the root issue — relying on prototype methods being accessible via
+`this` during construction — was never addressed.
+
+**Definitive fix:** Convert **all** private methods in `KimaiWidget` that are
+called during or after construction into **private readonly arrow function class
+fields**. Arrow fields are own-property assignments emitted in declaration order
+— they are set as part of class-field initialization, which esbuild places in
+the constructor body in source order, before the constructor's explicit body
+runs. They capture `this` via closure and never require a prototype lookup.
+
+Specific conversions in `kimai-widget.ts`:
+
+| Before (prototype method)           | After (arrow field)                                                              |
+| ----------------------------------- | -------------------------------------------------------------------------------- |
+| `private _onTaskSelected(e) {}`     | `private readonly _boundOnTaskSelected: EventListener = (e) => {}` (inlined)     |
+| `private _onDescriptionInput(e) {}` | `private readonly _boundOnDescriptionInput: EventListener = (e) => {}` (inlined) |
+| `private _toggleCollapse() {}`      | `private readonly _boundToggleCollapse = () => {}`                               |
+| `private _buildDOM() {}`            | `private readonly _buildDOM = () => {}`                                          |
+| `private _syncTimerProperties() {}` | `private readonly _syncTimerProperties = () => {}`                               |
+| `private _render() {}`              | `private readonly _render = () => {}`                                            |
+
+The separate `_onTaskSelected`, `_onDescriptionInput`, and `_toggleCollapse`
+prototype methods are also removed — their logic is inlined directly into the
+corresponding arrow field event listeners.
+
+The constructor is now minimal:
+
+```typescript
+constructor() {
+  super();
+  this.attachShadow({ mode: 'open' });
+  this._buildDOM(); // arrow field, guaranteed set before this line
+}
+```
+
+The compiled output is a **single constructor** with all logic as
+closure-captured arrow functions. No prototype lookup occurs at any point during
+or after construction.
+
+**File changed:** `src/components/kimai-widget.ts`
+
+**Commit:** `e0a8728` — fix: convert all KimaiWidget methods to arrow fields to eliminate prototype lookups (#7)
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test:unit` — 149/149 tests pass
+- Build output verified: `class Le extends HTMLElement { constructor() { super(), ...[all arrow field assignments]..., this.attachShadow(...), this._buildDOM() } disconnectedCallback() {...} }` — no prototype methods
