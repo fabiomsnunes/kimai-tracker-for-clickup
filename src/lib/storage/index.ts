@@ -7,7 +7,7 @@
 
 import { storage } from '@wxt-dev/storage';
 
-import type { TimesheetEntry, Customer, Project, Activity } from '~/lib/api/types';
+import type { TimesheetEntry, Customer, Project, Activity, TimerTemplate } from '~/lib/api/types';
 import type { UrlPatternEntry } from '~/lib/patterns/types';
 import type { InstalledProfile } from '~/lib/profiles/types';
 
@@ -115,6 +115,21 @@ export const debugMatchDomain = storage.defineItem<string>('local:debugMatchDoma
  * Restored automatically when the popup or widget is next opened.
  */
 export const lastUsedTags = storage.defineItem<string[]>('local:lastUsedTags', {
+  defaultValue: [],
+});
+
+// ---------------------------------------------------------------------------
+// Timer templates (persisted in browser.storage.sync)
+// ---------------------------------------------------------------------------
+
+/**
+ * User-defined task-unrelated timer templates.
+ *
+ * Each template stores a name, project, activity, and optional default
+ * description/tags. Templates can be started with a single click from
+ * the toolbar widget. Synced across devices via browser.storage.sync.
+ */
+export const timerTemplates = storage.defineItem<TimerTemplate[]>('sync:timerTemplates', {
   defaultValue: [],
 });
 

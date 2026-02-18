@@ -41,6 +41,7 @@ import {
   debugMatchDomain,
   urlPatterns,
   lastUsedTags,
+  timerTemplates,
 } from '~/lib/storage';
 
 describe('Storage definitions', () => {
@@ -112,6 +113,11 @@ describe('Storage definitions', () => {
 
   it('should define lastUsedTags with empty array default', async () => {
     const value = await lastUsedTags.getValue();
+    expect(value).toEqual([]);
+  });
+
+  it('should define timerTemplates with empty array default', async () => {
+    const value = await timerTemplates.getValue();
     expect(value).toEqual([]);
   });
 });
