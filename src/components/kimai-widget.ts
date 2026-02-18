@@ -134,27 +134,34 @@ export class KimaiWidget extends HTMLElement {
   private _taskPickerEl!: HTMLElement;
   private _textarea!: HTMLTextAreaElement;
 
-  // Bound handler references — stored so disconnectedCallback can remove them.
-  // Assigned in the constructor (not as class-field initializers) so that
-  // `this` and the prototype chain are guaranteed to be intact at bind time.
-  private _boundOnTaskSelected!: EventListener;
-  private _boundOnDescriptionInput!: EventListener;
-  private _boundToggleCollapse!: () => void;
+  // Arrow function fields used as event listeners — own properties set during
+  // class-field initialization, capturing `this` via closure. This avoids
+  // any prototype method lookup (which is unreliable in Firefox during the
+  // custom element upgrade reaction). Never use .bind() on prototype methods
+  // here; the upgrade path can run the constructor before prototype methods
+  // are accessible via `this`. See #7.
+  private readonly _boundOnTaskSelected: EventListener = (e) => {
+    const { projectId, activityId } = (e as CustomEvent<TaskSelection>).detail;
+    this._projectId = projectId;
+    this._activityId = activityId;
+    this._syncTimerProperties();
+  };
+
+  private readonly _boundOnDescriptionInput: EventListener = (e) => {
+    this._description = (e.target as HTMLTextAreaElement).value;
+    this._syncTimerProperties();
+  };
+
+  private readonly _boundToggleCollapse = () => {
+    this._collapsed = !this._collapsed;
+    this._render();
+  };
 
   constructor() {
     super();
-
-    // Bind handlers here — prototype methods are fully available at this point.
-    this._boundOnTaskSelected = this._onTaskSelected.bind(this) as EventListener;
-    this._boundOnDescriptionInput = this._onDescriptionInput.bind(this) as EventListener;
-    this._boundToggleCollapse = this._toggleCollapse.bind(this);
-
     this.attachShadow({ mode: 'open' });
-
-    // Build DOM immediately in the constructor. The shadow root is ready and
-    // all methods are available. This avoids relying on connectedCallback,
-    // which can fire on an element that has not yet been fully upgraded in
-    // certain Chromium/WXT lifecycle edge cases. See #7.
+    // _buildDOM is an arrow field — set before this constructor body runs,
+    // so it is always available without a prototype lookup.
     this._buildDOM();
   }
 
@@ -164,7 +171,7 @@ export class KimaiWidget extends HTMLElement {
     this._taskPickerEl.removeEventListener('task-selected', this._boundOnTaskSelected);
   }
 
-  private _buildDOM(): void {
+  private readonly _buildDOM = () => {
     const shadow = this.shadowRoot!;
 
     // Styles
@@ -254,26 +261,9 @@ export class KimaiWidget extends HTMLElement {
 
     // Sync timer properties
     this._syncTimerProperties();
-  }
+  };
 
-  private _onTaskSelected(e: CustomEvent<TaskSelection>): void {
-    this._projectId = e.detail.projectId;
-    this._activityId = e.detail.activityId;
-    this._syncTimerProperties();
-  }
-
-  private _onDescriptionInput(e: Event): void {
-    const textarea = e.target as HTMLTextAreaElement;
-    this._description = textarea.value;
-    this._syncTimerProperties();
-  }
-
-  private _toggleCollapse(): void {
-    this._collapsed = !this._collapsed;
-    this._render();
-  }
-
-  private _syncTimerProperties(): void {
+  private readonly _syncTimerProperties = () => {
     if (!this._timerEl) return;
     const timer = this._timerEl as unknown as {
       projectId?: number;
@@ -283,9 +273,9 @@ export class KimaiWidget extends HTMLElement {
     timer.projectId = this._projectId ?? undefined;
     timer.activityId = this._activityId ?? undefined;
     timer.description = this._description;
-  }
+  };
 
-  private _render(): void {
+  private readonly _render = () => {
     if (this._collapsed) {
       this._body.classList.add('collapsed');
     } else {
@@ -293,7 +283,7 @@ export class KimaiWidget extends HTMLElement {
     }
     this._collapseBtn.textContent = this._collapsed ? '+' : '-';
     this._collapseBtn.title = this._collapsed ? 'Expand' : 'Collapse';
-  }
+  };
 }
 
 if (
