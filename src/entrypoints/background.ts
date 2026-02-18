@@ -285,9 +285,6 @@ export default defineBackground(() => {
         if (startResult.data) {
           await activeTimesheet.setValue(startResult.data);
 
-          // Remember the tags used for next time (content script path)
-          await lastUsedTags.setValue(settings.tags ?? []);
-
           // Save the URL pattern for future use
           const pattern = getSavePattern(message.pageUrl);
           const stored = await urlPatterns.getValue();

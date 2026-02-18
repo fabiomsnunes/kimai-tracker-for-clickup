@@ -3322,3 +3322,77 @@ gives a simpler "remember the last used" behaviour across all widget/popup sessi
 - `pnpm lint` — 0 warnings/errors
 - `pnpm format:check` — All files formatted
 - `pnpm test` — 150/150 tests pass
+
+---
+
+## 2026-02-18 — Fix: Popup Pre-fills Tags from lastUsedTags (#10)
+
+### Problem
+
+The browser toolbar popup (`kimai-popup.ts`) was reading `lastUsedTags` on every open and pre-filling the tag input with the value. The issue states the popup should always start with blank fields.
+
+The earlier fix (removing `lastUsedTags.setValue()` from `StartTrackItem`) prevented URL-pattern tags from contaminating `lastUsedTags` going forward, but `lastUsedTags` was still being written by the `StartTimer` handler (popup/widget path) and read back by the popup on next open. So after any timer start from the popup, the tags would reappear on next open.
+
+### Decision: Popup tag field is always blank on open
+
+The popup should not pre-populate tags from any source. The `lastUsedTags` storage item exists for the injected DOM widget's convenience; the popup has no reason to use it.
+
+### Fix
+
+Removed from `src/components/kimai-popup.ts`:
+
+- `lastUsedTags` import
+- `this._tags = await lastUsedTags.getValue()` in `connectedCallback`
+- `this._restoreTagInput()` call (now a no-op since `_tags` defaults to `[]`)
+- `_restoreTagInput()` method (dead code)
+
+### Files Changed
+
+| File                            | Change                                                                                       |
+| ------------------------------- | -------------------------------------------------------------------------------------------- |
+| `src/components/kimai-popup.ts` | Remove `lastUsedTags` import, tag pre-population logic, and dead `_restoreTagInput()` method |
+
+---
+
+## 2026-02-18 — Fix: Tags Remembered for URL Patterns Bleed into Toolbar Widget (#10)
+
+### Problem
+
+Tags saved as part of a URL pattern (via the content script track dialog) were appearing as pre-filled defaults in the floating toolbar widget and popup. The issue states: "that toolbar widget should always be blank for all fields."
+
+### Root Cause
+
+There are two distinct tag storage mechanisms:
+
+1. **`lastUsedTags`** — a flat global storage item. The popup and floating widget read this on open to pre-populate their tag input.
+2. **`urlPatterns`** — stores full `TrackingSettings` (including tags) keyed by URL pattern prefix.
+
+The `StartTrackItem` background handler (content script path) wrote to **both**:
+
+- `lastUsedTags.setValue(settings.tags ?? [])` — polluting the global "last used" value
+- `urlPatterns.setValue(updated)` — correctly saving tags in the URL pattern entry
+
+When the user then opened the popup or floating widget, they read `lastUsedTags` and got the URL-pattern tags, not the last manually entered tags.
+
+### Decision: Don't write `lastUsedTags` from `StartTrackItem`
+
+The `lastUsedTags` storage item should only be written by the `StartTimer` handler (popup/widget path). Tags from URL patterns belong only in `urlPatterns`.
+
+**Why not separate storage items for "URL pattern last tags" vs "manual last tags"?** Not needed — `urlPatterns` already stores tags per-pattern, and the content script track dialog already reads from `urlPatterns` via `LookupUrlPattern`. There is no use case for a separate "last URL pattern tags" global.
+
+### Fix
+
+Removed the `lastUsedTags.setValue(settings.tags ?? [])` line from the `StartTrackItem` handler in `src/entrypoints/background.ts`. Tags are now only saved to `lastUsedTags` via the `StartTimer` path (popup/widget), preserving a clean separation between URL-pattern-specific tags and the user's manual tag history.
+
+### Files Changed
+
+| File                            | Change                                                                           |
+| ------------------------------- | -------------------------------------------------------------------------------- |
+| `src/entrypoints/background.ts` | Removed `lastUsedTags.setValue()` call from `StartTrackItem` handler (line ~289) |
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test` — 150/150 tests pass
