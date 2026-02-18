@@ -535,6 +535,78 @@ const DIALOG_CSS = `
     opacity: 0.5;
     background: #f1f5f9;
   }
+  .tags-container {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background: white;
+    min-height: 34px;
+    align-items: center;
+    cursor: text;
+    font-size: 13px;
+  }
+  .tags-container:focus-within {
+    border-color: #3b82f6;
+    box-shadow: 0 0 0 2px rgba(59,130,246,0.2);
+  }
+  .tag-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    background: #e2e8f0;
+    border-radius: 12px;
+    color: #334155;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .tag-chip-remove {
+    cursor: pointer;
+    color: #94a3b8;
+    font-size: 14px;
+    line-height: 1;
+    background: none;
+    border: none;
+    padding: 0;
+    font-family: inherit;
+  }
+  .tag-chip-remove:hover { color: #ef4444; }
+  .tag-text-input {
+    border: none;
+    outline: none;
+    flex: 1;
+    min-width: 80px;
+    padding: 4px;
+    font-size: 13px;
+    font-family: inherit;
+    color: #1e293b;
+  }
+  .tag-suggestions {
+    position: absolute;
+    left: 0;
+    right: 0;
+    background: white;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+    max-height: 150px;
+    overflow-y: auto;
+    z-index: 10;
+    margin-top: 2px;
+  }
+  .tag-suggestion {
+    padding: 6px 10px;
+    cursor: pointer;
+    font-size: 13px;
+    color: #1e293b;
+  }
+  .tag-suggestion:hover { background: #f1f5f9; }
+  .tags-wrapper {
+    position: relative;
+  }
   .dialog-footer {
     padding: 12px 18px;
     display: flex;
@@ -683,6 +755,7 @@ async function showTrackDialog(
   let selectedProjectName = savedSettings?.projectName ?? '';
   let selectedActivityId: number | null = savedSettings?.activityId ?? null;
   let selectedActivityName = savedSettings?.activityName ?? '';
+  let selectedTags: string[] = savedSettings?.tags ? [...savedSettings.tags] : [];
 
   function updateStartButton() {
     startBtn.disabled = !(selectedCustomerId && selectedProjectId && selectedActivityId);
@@ -698,6 +771,7 @@ async function showTrackDialog(
       projectName: selectedProjectName,
       activityId: selectedActivityId,
       activityName: selectedActivityName,
+      tags: selectedTags.length > 0 ? [...selectedTags] : undefined,
     };
 
     void handleTrackConfirm(issueId, issueTitle, settings);
@@ -720,14 +794,18 @@ async function showTrackDialog(
     savedLabel.textContent = 'Previously used settings';
     const savedDetail = document.createElement('div');
     savedDetail.className = 'saved-detail';
-    savedDetail.textContent = `${selectedCustomerName} / ${selectedProjectName} / ${selectedActivityName}`;
+    let summaryText = `${selectedCustomerName} / ${selectedProjectName} / ${selectedActivityName}`;
+    if (selectedTags.length > 0) {
+      summaryText += ` · Tags: ${selectedTags.join(', ')}`;
+    }
+    savedDetail.textContent = summaryText;
     info.appendChild(savedLabel);
     info.appendChild(savedDetail);
     body.appendChild(info);
 
     const changeLink = document.createElement('button');
     changeLink.className = 'change-link';
-    changeLink.textContent = 'Change customer / project / activity';
+    changeLink.textContent = 'Change customer / project / activity / tags';
     changeLink.addEventListener('click', () => renderDropdownView());
     body.appendChild(changeLink);
 
@@ -776,6 +854,128 @@ async function showTrackDialog(
     activitySelect.disabled = true;
     activityLabel.appendChild(activitySelect);
     body.appendChild(activityLabel);
+
+    // Tags input
+    const tagsLabel = document.createElement('label');
+    tagsLabel.textContent = 'Tags';
+    const tagsWrapper = document.createElement('div');
+    tagsWrapper.className = 'tags-wrapper';
+    const tagsContainer = document.createElement('div');
+    tagsContainer.className = 'tags-container';
+    const tagTextInput = document.createElement('input');
+    tagTextInput.type = 'text';
+    tagTextInput.className = 'tag-text-input';
+    tagTextInput.placeholder = 'Add tags...';
+    const tagSuggestionsEl = document.createElement('div');
+    tagSuggestionsEl.className = 'tag-suggestions';
+    tagSuggestionsEl.style.display = 'none';
+
+    // Render existing (pre-filled) tag chips
+    function renderTagChips() {
+      // Remove all chip children (keep only the input)
+      Array.from(tagsContainer.children).forEach((child) => {
+        if (child !== tagTextInput) tagsContainer.removeChild(child);
+      });
+      for (let i = 0; i < selectedTags.length; i++) {
+        const name = selectedTags[i] ?? '';
+        const chip = document.createElement('span');
+        chip.className = 'tag-chip';
+        chip.textContent = name;
+        const removeBtn = document.createElement('button');
+        removeBtn.className = 'tag-chip-remove';
+        removeBtn.textContent = '\u00D7';
+        removeBtn.title = `Remove tag ${name}`;
+        const idx = i;
+        removeBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          selectedTags = selectedTags.filter((_, j) => j !== idx);
+          renderTagChips();
+        });
+        chip.appendChild(removeBtn);
+        tagsContainer.insertBefore(chip, tagTextInput);
+      }
+      tagTextInput.placeholder = selectedTags.length === 0 ? 'Add tags...' : '';
+    }
+
+    renderTagChips();
+
+    let tagDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    function hideSuggestions() {
+      tagSuggestionsEl.style.display = 'none';
+      tagSuggestionsEl.textContent = '';
+    }
+
+    function showTagSuggestions(suggestions: string[]) {
+      tagSuggestionsEl.textContent = '';
+      if (suggestions.length === 0) {
+        hideSuggestions();
+        return;
+      }
+      for (const s of suggestions) {
+        const div = document.createElement('div');
+        div.className = 'tag-suggestion';
+        div.textContent = s;
+        div.addEventListener('mousedown', () => {
+          if (!selectedTags.includes(s)) {
+            selectedTags = [...selectedTags, s];
+            renderTagChips();
+          }
+          tagTextInput.value = '';
+          hideSuggestions();
+          tagTextInput.focus();
+        });
+        tagSuggestionsEl.appendChild(div);
+      }
+      tagSuggestionsEl.style.display = '';
+    }
+
+    tagTextInput.addEventListener('input', () => {
+      const term = tagTextInput.value.trim();
+      if (tagDebounceTimer) clearTimeout(tagDebounceTimer);
+      if (!term) {
+        hideSuggestions();
+        return;
+      }
+      tagDebounceTimer = setTimeout(async () => {
+        const result = await sendMessage({ type: 'FindTags', name: term });
+        if (result.data) {
+          const suggestions = result.data
+            .map((t) => t.name)
+            .filter((n) => !selectedTags.includes(n));
+          showTagSuggestions(suggestions);
+        }
+      }, 300);
+    });
+
+    tagTextInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const val = tagTextInput.value.trim();
+        if (val && !selectedTags.includes(val)) {
+          selectedTags = [...selectedTags, val];
+          renderTagChips();
+        }
+        tagTextInput.value = '';
+        hideSuggestions();
+      } else if (e.key === 'Backspace' && !tagTextInput.value && selectedTags.length > 0) {
+        selectedTags = selectedTags.slice(0, -1);
+        renderTagChips();
+      } else if (e.key === 'Escape') {
+        hideSuggestions();
+      }
+    });
+
+    tagTextInput.addEventListener('blur', () => {
+      setTimeout(() => hideSuggestions(), 200);
+    });
+
+    tagsContainer.addEventListener('click', () => tagTextInput.focus());
+    tagsContainer.appendChild(tagTextInput);
+    tagsWrapper.appendChild(tagsContainer);
+    tagsWrapper.appendChild(tagSuggestionsEl);
+    tagsLabel.appendChild(tagsWrapper);
+    body.appendChild(tagsLabel);
 
     // Error display
     const errorEl = document.createElement('div');

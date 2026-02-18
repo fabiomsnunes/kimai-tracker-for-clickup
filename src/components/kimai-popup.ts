@@ -5,7 +5,7 @@
  */
 
 import { sendMessage } from '~/lib/messages';
-import { activeTimesheet, kimaiBaseUrl } from '~/lib/storage';
+import { activeTimesheet, kimaiBaseUrl, lastUsedTags } from '~/lib/storage';
 
 import type { TimesheetEntry } from '~/lib/api/types';
 import type { TaskSelection } from './kimai-task-picker';
@@ -136,6 +136,7 @@ export class KimaiPopup extends HTMLElement {
   private _projectId: number | null = null;
   private _activityId: number | null = null;
   private _description = '';
+  private _tags: string[] = [];
 
   private _unwatchStorage: (() => void) | null = null;
 
@@ -144,11 +145,13 @@ export class KimaiPopup extends HTMLElement {
   private _timerEl: HTMLElement | null = null;
   private _taskPickerEl: HTMLElement | null = null;
   private _textarea: HTMLTextAreaElement | null = null;
+  private _tagInputEl: HTMLElement | null = null;
   private _statusEl: HTMLDivElement | null = null;
 
   // Bound handlers
   private _boundOnTaskSelected = this._onTaskSelected.bind(this);
   private _boundOnDescriptionInput = this._onDescriptionInput.bind(this);
+  private _boundOnTagsChanged = this._onTagsChanged.bind(this);
   private _boundOpenOptions = this._openOptions.bind(this);
 
   constructor() {
@@ -183,8 +186,13 @@ export class KimaiPopup extends HTMLElement {
     const current = await activeTimesheet.getValue();
     this._activeEntry = current;
 
+    // Load last-used tags to pre-populate the tag input
+    this._tags = await lastUsedTags.getValue();
+
     // Build initial DOM
     this._render();
+    // Pre-populate tag input with last-used tags
+    this._restoreTagInput();
   }
 
   disconnectedCallback(): void {
@@ -204,6 +212,12 @@ export class KimaiPopup extends HTMLElement {
     }
     if (this._textarea) {
       this._textarea.removeEventListener('input', this._boundOnDescriptionInput);
+    }
+    if (this._tagInputEl) {
+      this._tagInputEl.removeEventListener(
+        'tags-changed',
+        this._boundOnTagsChanged as EventListener,
+      );
     }
   }
 
@@ -227,8 +241,19 @@ export class KimaiPopup extends HTMLElement {
     this._syncTimerProperties();
   }
 
+  private _onTagsChanged(e: CustomEvent<string[]>): void {
+    this._tags = e.detail;
+    this._syncTimerProperties();
+  }
+
   private _openOptions(): void {
     browser.runtime.openOptionsPage();
+  }
+
+  private _restoreTagInput(): void {
+    if (!this._tagInputEl) return;
+    const tagInput = this._tagInputEl as unknown as { value: string[] };
+    tagInput.value = [...this._tags];
   }
 
   private _syncTimerProperties(): void {
@@ -237,10 +262,12 @@ export class KimaiPopup extends HTMLElement {
       projectId?: number;
       activityId?: number;
       description: string;
+      tags: string[];
     };
     timer.projectId = this._projectId ?? undefined;
     timer.activityId = this._activityId ?? undefined;
     timer.description = this._description;
+    timer.tags = this._tags;
   }
 
   private _updateStatus(): void {
@@ -368,9 +395,10 @@ export class KimaiPopup extends HTMLElement {
     tagsLabel.className = 'section-label';
     tagsLabel.textContent = 'Tags';
 
-    const tagInput = document.createElement('kimai-tag-input');
+    this._tagInputEl = document.createElement('kimai-tag-input');
+    this._tagInputEl.addEventListener('tags-changed', this._boundOnTagsChanged as EventListener);
     tagsSection.appendChild(tagsLabel);
-    tagsSection.appendChild(tagInput);
+    tagsSection.appendChild(this._tagInputEl);
 
     // Status
     this._statusEl = document.createElement('div');

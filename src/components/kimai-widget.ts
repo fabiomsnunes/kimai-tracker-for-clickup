@@ -7,6 +7,8 @@
  * Vanilla HTMLElement implementation (no Lit dependency).
  */
 
+import { lastUsedTags } from '~/lib/storage';
+
 import type { TaskSelection } from './kimai-task-picker';
 
 // Ensure sub-components are registered
@@ -126,6 +128,7 @@ export class KimaiWidget extends HTMLElement {
   private _projectId: number | null = null;
   private _activityId: number | null = null;
   private _description = '';
+  private _tags: string[] = [];
 
   // DOM references
   private _collapseBtn!: HTMLButtonElement;
@@ -133,6 +136,7 @@ export class KimaiWidget extends HTMLElement {
   private _timerEl!: HTMLElement;
   private _taskPickerEl!: HTMLElement;
   private _textarea!: HTMLTextAreaElement;
+  private _tagInputEl!: HTMLElement;
 
   // Arrow function fields used as event listeners — own properties set during
   // class-field initialization, capturing `this` via closure. This avoids
@@ -152,6 +156,11 @@ export class KimaiWidget extends HTMLElement {
     this._syncTimerProperties();
   };
 
+  private readonly _boundOnTagsChanged: EventListener = (e) => {
+    this._tags = (e as CustomEvent<string[]>).detail;
+    this._syncTimerProperties();
+  };
+
   private readonly _boundToggleCollapse = () => {
     this._collapsed = !this._collapsed;
     this._render();
@@ -165,10 +174,21 @@ export class KimaiWidget extends HTMLElement {
     this._buildDOM();
   }
 
+  connectedCallback(): void {
+    // Load last-used tags and pre-populate the tag input after DOM is built
+    void lastUsedTags.getValue().then((tags) => {
+      this._tags = tags;
+      const tagInput = this._tagInputEl as unknown as { value: string[] };
+      tagInput.value = [...tags];
+      this._syncTimerProperties();
+    });
+  }
+
   disconnectedCallback(): void {
     this._collapseBtn.removeEventListener('click', this._boundToggleCollapse);
     this._textarea.removeEventListener('input', this._boundOnDescriptionInput);
     this._taskPickerEl.removeEventListener('task-selected', this._boundOnTaskSelected);
+    this._tagInputEl.removeEventListener('tags-changed', this._boundOnTagsChanged);
   }
 
   private readonly _buildDOM = () => {
@@ -243,9 +263,10 @@ export class KimaiWidget extends HTMLElement {
     tagsLabel.className = 'section-label';
     tagsLabel.textContent = 'Tags';
 
-    const tagInput = document.createElement('kimai-tag-input');
+    this._tagInputEl = document.createElement('kimai-tag-input');
+    this._tagInputEl.addEventListener('tags-changed', this._boundOnTagsChanged);
     tagsSection.appendChild(tagsLabel);
-    tagsSection.appendChild(tagInput);
+    tagsSection.appendChild(this._tagInputEl);
 
     // Assemble body
     this._body.appendChild(timerSection);
@@ -269,10 +290,12 @@ export class KimaiWidget extends HTMLElement {
       projectId?: number;
       activityId?: number;
       description: string;
+      tags: string[];
     };
     timer.projectId = this._projectId ?? undefined;
     timer.activityId = this._activityId ?? undefined;
     timer.description = this._description;
+    timer.tags = this._tags;
   };
 
   private readonly _render = () => {

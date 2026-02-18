@@ -107,6 +107,18 @@ export const debugMatchDomain = storage.defineItem<string>('local:debugMatchDoma
 });
 
 // ---------------------------------------------------------------------------
+// Last-used tag selections (persisted in browser.storage.local)
+// ---------------------------------------------------------------------------
+
+/**
+ * Tags most recently used when starting a timer via the popup or widget.
+ * Restored automatically when the popup or widget is next opened.
+ */
+export const lastUsedTags = storage.defineItem<string[]>('local:lastUsedTags', {
+  defaultValue: [],
+});
+
+// ---------------------------------------------------------------------------
 // URL pattern tracking settings (persisted in browser.storage.local)
 // ---------------------------------------------------------------------------
 

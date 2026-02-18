@@ -8,7 +8,7 @@
 import * as api from '~/lib/api/client';
 import { findMatchingPattern, getSavePattern, savePatternSettings } from '~/lib/patterns/matcher';
 import * as profiles from '~/lib/profiles/manager';
-import { activeTimesheet, urlPatterns } from '~/lib/storage';
+import { activeTimesheet, lastUsedTags, urlPatterns } from '~/lib/storage';
 
 import type { BackgroundMessage, MessageResponseMap } from '~/lib/messages';
 
@@ -67,6 +67,8 @@ export default defineBackground(() => {
         const result = await api.startTimesheet(message.data);
         if (result.data) {
           await activeTimesheet.setValue(result.data);
+          // Remember the tags used for next time (popup/widget path)
+          await lastUsedTags.setValue(message.data.tags ?? []);
         }
         return result;
       }
