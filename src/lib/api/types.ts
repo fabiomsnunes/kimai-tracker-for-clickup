@@ -106,7 +106,7 @@ export interface TimesheetCreateRequest {
   project: number;
   activity: number;
   description?: string;
-  tags?: string[];
+  tags?: string; // Kimai expects a comma-separated string, not an array
 }
 
 // ---------------------------------------------------------------------------

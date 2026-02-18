@@ -91,6 +91,7 @@ export class KimaiTimer extends HTMLElement {
   projectId: number | undefined;
   activityId: number | undefined;
   description = '';
+  tags: string[] = [];
 
   /* ── Internal state ── */
   private _activeEntry: TimesheetEntry | null = null;
@@ -211,6 +212,7 @@ export class KimaiTimer extends HTMLElement {
         project: this.projectId,
         activity: this.activityId,
         description: this.description || undefined,
+        tags: this.tags.length > 0 ? this.tags.join(',') : undefined,
       },
     });
 

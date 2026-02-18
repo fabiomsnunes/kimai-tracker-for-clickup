@@ -3227,3 +3227,98 @@ Fixed by also removing the function body and its section comment.
 - `pnpm test:unit` — 149/149 tests pass
 
 **Commit:** `50f8910` — fix: convert kimai-timer and kimai-task-picker methods to arrow fields; remove global widget fallback
+
+---
+
+## 2026-02-18 — Tag Selection in Widget, Popup, and Track Dialog (#8)
+
+### Problem
+
+The `kimai-tag-input` component was fully implemented (chips, autocomplete via `FindTags`,
+`tags-changed` custom event) but its events were never connected to the timer start flow:
+
+- `kimai-widget` and `kimai-popup` created `<kimai-tag-input>` elements but never listened
+  to their `tags-changed` events.
+- `KimaiTimer._handleStart()` had no `tags` property and sent no tags in the `StartTimer`
+  message.
+- `TimesheetCreateRequest` already had `tags?: string[]`, so the API layer was ready.
+- The content script track dialog had no tag input at all.
+- `TrackingSettings` already had `tags?: string[]`, and `StartTrackItem` already passed
+  `settings.tags` to `api.startTimesheet()`, but the dialog never collected tags.
+
+### Design Decisions
+
+#### Decision 1: Wire the Existing `kimai-tag-input` Component
+
+The `tags-changed` custom event (bubbles + composed) was already being dispatched correctly.
+The fix was simply to store a reference to the `<kimai-tag-input>` element and add
+an event listener in both `kimai-widget.ts` and `kimai-popup.ts`.
+
+No changes to `kimai-tag-input.ts` beyond adding a public `value` getter/setter pair so
+parent components can programmatically set the initial tag list from storage.
+
+#### Decision 2: Tags Public Property on KimaiTimer
+
+Added `tags: string[] = []` as a public property on `KimaiTimer` (alongside existing
+`projectId`, `activityId`, `description`). The `_handleStart` method passes
+`tags: this.tags.length > 0 ? this.tags : undefined` to the `StartTimer` message.
+
+The `undefined` vs empty array distinction is intentional: the Kimai API accepts `tags: []`
+but an omitted `tags` field is cleaner and avoids creating an empty array association.
+
+#### Decision 3: Inline Tag Input in the Track Dialog
+
+The content script track dialog is built with plain DOM (no custom elements) to avoid
+Firefox CSP errors and the Lit `_$Ev` lifecycle error (documented extensively in issue #7).
+The `kimai-tag-input` custom element cannot be used here.
+
+**Solution:** Built an identical tag input UI inline using plain DOM APIs:
+
+- `<div class="tags-container">` with chip `<span>` elements + text `<input>`
+- Suggestions dropdown (`<div class="tag-suggestions">`) using the existing `FindTags`
+  message
+- Same keyboard UX as `kimai-tag-input`: Enter to add, Backspace to remove last, Escape
+  to close suggestions, 300ms debounced autocomplete
+- Tags rendered as removable chips using the same visual style as the Shadow DOM component
+
+**Why not a helper function?** The tag input state (selectedTags array, debounce timer,
+DOM refs) is closure-local to `renderDropdownView()`. Extracting it to a shared helper
+would require threading all the closure variables through function parameters. The inline
+approach is more maintainable given the constraints.
+
+#### Decision 4: Remembered Tags via Two Mechanisms
+
+**Widget/Popup path:** Added `local:lastUsedTags` storage item (default: `[]`). When
+`StartTimer` succeeds in the background, the tags from the request are saved to
+`lastUsedTags`. When the popup or widget is next opened, they read `lastUsedTags` and
+pre-populate their `<kimai-tag-input>` via the new `.value` setter.
+
+**Content dialog path:** Tags are already saved as part of `TrackingSettings` in the URL
+pattern store. When the dialog loads and finds a saved URL pattern, `selectedTags` is
+initialized from `savedSettings.tags`. This path already worked end-to-end (background
+`StartTrackItem` passes `settings.tags` to the API) — it only needed the dialog to collect
+tags.
+
+**Why two separate mechanisms?** The widget/popup has no URL context (not tied to a
+specific page URL), so URL pattern-based storage doesn't apply. The `lastUsedTags` approach
+gives a simpler "remember the last used" behaviour across all widget/popup sessions.
+
+### Files Changed
+
+| File                                 | Change                                                                                                                      |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `src/components/kimai-widget.ts`     | Wire `tags-changed` event; add `_tags`, `_tagInputEl` fields; `lastUsedTags` pre-populate in `connectedCallback`            |
+| `src/components/kimai-popup.ts`      | Wire `tags-changed` event; add `_tags`, `_tagInputEl`, `_onTagsChanged`; `lastUsedTags` pre-populate in `connectedCallback` |
+| `src/components/kimai-timer.ts`      | Add public `tags: string[]` property; pass `tags` in `StartTimer` message                                                   |
+| `src/components/kimai-tag-input.ts`  | Add public `value` getter/setter for programmatic pre-population                                                            |
+| `src/entrypoints/content.ts`         | Add inline tag input to track dialog; pre-fill from saved URL pattern tags; include tags in `TrackingSettings` on confirm   |
+| `src/entrypoints/background.ts`      | Save `lastUsedTags` when `StartTimer` succeeds                                                                              |
+| `src/lib/storage/index.ts`           | Add `lastUsedTags` storage item                                                                                             |
+| `tests/unit/storage/storage.test.ts` | Add test for `lastUsedTags` default value                                                                                   |
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test` — 150/150 tests pass

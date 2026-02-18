@@ -96,6 +96,23 @@ const STYLES = `
 `;
 
 export class KimaiTagInput extends HTMLElement {
+  /* ── Public API ── */
+
+  /**
+   * Set the current tag list programmatically (e.g. to pre-populate from storage).
+   * Replaces all existing tags and re-renders.
+   */
+  set value(tags: string[]) {
+    this._tags = [...tags];
+    this._renderTags();
+    // Do not dispatch tags-changed here — this is an external set, not user input.
+  }
+
+  /** Get the current tag list. */
+  get value(): string[] {
+    return [...this._tags];
+  }
+
   /* ── Internal state ── */
   private _tags: string[] = [];
   private _suggestions: string[] = [];
