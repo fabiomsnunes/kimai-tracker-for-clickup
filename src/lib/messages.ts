@@ -12,6 +12,7 @@ import type {
   Activity,
   Tag,
   TimesheetCreateRequest,
+  TimerTemplate,
   ApiResult,
 } from '~/lib/api/types';
 import type { TrackingSettings, UrlPatternEntry } from '~/lib/patterns/types';
@@ -53,7 +54,11 @@ export type MessageType =
   | 'StartTrackItem'
   | 'GetUrlPatterns'
   | 'DeleteUrlPattern'
-  | 'CopyUrlPatternUp';
+  | 'CopyUrlPatternUp'
+  | 'GetTimerTemplates'
+  | 'SaveTimerTemplate'
+  | 'DeleteTimerTemplate'
+  | 'StartTimerFromTemplate';
 
 // ---------------------------------------------------------------------------
 // Request messages (sent from content/popup to background)
@@ -237,6 +242,32 @@ export interface CopyUrlPatternUpMessage {
 }
 
 // ---------------------------------------------------------------------------
+// Timer template messages
+// ---------------------------------------------------------------------------
+
+export interface GetTimerTemplatesMessage {
+  type: 'GetTimerTemplates';
+}
+
+export interface SaveTimerTemplateMessage {
+  type: 'SaveTimerTemplate';
+  /** The full template object to save (create or update by id). */
+  template: TimerTemplate;
+}
+
+export interface DeleteTimerTemplateMessage {
+  type: 'DeleteTimerTemplate';
+  /** The id of the template to delete. */
+  id: string;
+}
+
+export interface StartTimerFromTemplateMessage {
+  type: 'StartTimerFromTemplate';
+  /** The id of the template to start a timer from. */
+  id: string;
+}
+
+// ---------------------------------------------------------------------------
 // Union of all request messages
 // ---------------------------------------------------------------------------
 
@@ -272,7 +303,11 @@ export type BackgroundMessage =
   | StartTrackItemMessage
   | GetUrlPatternsMessage
   | DeleteUrlPatternMessage
-  | CopyUrlPatternUpMessage;
+  | CopyUrlPatternUpMessage
+  | GetTimerTemplatesMessage
+  | SaveTimerTemplateMessage
+  | DeleteTimerTemplateMessage
+  | StartTimerFromTemplateMessage;
 
 // ---------------------------------------------------------------------------
 // Response types (returned from background to caller)
@@ -311,6 +346,10 @@ export type MessageResponseMap = {
   GetUrlPatterns: ApiResult<UrlPatternEntry[]>;
   DeleteUrlPattern: ApiResult<{ deleted: boolean }>;
   CopyUrlPatternUp: ApiResult<{ copied: boolean }>;
+  GetTimerTemplates: ApiResult<TimerTemplate[]>;
+  SaveTimerTemplate: ApiResult<TimerTemplate[]>;
+  DeleteTimerTemplate: ApiResult<{ deleted: boolean }>;
+  StartTimerFromTemplate: ApiResult<TimesheetEntry>;
 };
 
 // ---------------------------------------------------------------------------

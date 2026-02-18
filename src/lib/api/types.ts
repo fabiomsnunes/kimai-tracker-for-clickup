@@ -110,6 +110,37 @@ export interface TimesheetCreateRequest {
 }
 
 // ---------------------------------------------------------------------------
+// Timer Template
+// ---------------------------------------------------------------------------
+
+/**
+ * A user-defined "task-unrelated" timer template.
+ *
+ * Templates allow starting a timesheet entry for a fixed
+ * project/activity combination with a single click, without
+ * needing to select customer/project/activity manually.
+ * They are stored in sync storage so they travel across devices.
+ */
+export interface TimerTemplate {
+  /** Unique identifier (UUID-like, generated on creation) */
+  id: string;
+  /** Human-readable label shown in the widget and settings */
+  name: string;
+  /** Kimai project ID */
+  projectId: number;
+  /** Human-readable project name (for display only) */
+  projectName: string;
+  /** Kimai activity ID */
+  activityId: number;
+  /** Human-readable activity name (for display only) */
+  activityName: string;
+  /** Optional default description pre-filled when starting */
+  description?: string;
+  /** Optional default tags (comma-separated) pre-filled when starting */
+  tags?: string;
+}
+
+// ---------------------------------------------------------------------------
 // Pagination metadata (from response headers)
 // ---------------------------------------------------------------------------
 

@@ -8,7 +8,7 @@
 import * as api from '~/lib/api/client';
 import { findMatchingPattern, getSavePattern, savePatternSettings } from '~/lib/patterns/matcher';
 import * as profiles from '~/lib/profiles/manager';
-import { activeTimesheet, lastUsedTags, urlPatterns } from '~/lib/storage';
+import { activeTimesheet, lastUsedTags, timerTemplates, urlPatterns } from '~/lib/storage';
 
 import type { BackgroundMessage, MessageResponseMap } from '~/lib/messages';
 
@@ -338,6 +338,92 @@ export default defineBackground(() => {
         } catch (err: unknown) {
           return {
             error: err instanceof Error ? err.message : 'Failed to copy URL pattern',
+          };
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // Timer templates
+      // -----------------------------------------------------------------------
+
+      case 'GetTimerTemplates':
+        try {
+          const templates = await timerTemplates.getValue();
+          return { data: templates };
+        } catch (err: unknown) {
+          return {
+            error: err instanceof Error ? err.message : 'Failed to get timer templates',
+          };
+        }
+
+      case 'SaveTimerTemplate': {
+        try {
+          const existing = await timerTemplates.getValue();
+          const idx = existing.findIndex((t) => t.id === message.template.id);
+          let updated;
+          if (idx >= 0) {
+            updated = [...existing];
+            updated[idx] = message.template;
+          } else {
+            updated = [...existing, message.template];
+          }
+          await timerTemplates.setValue(updated);
+          console.log(`${LOG_PREFIX} Saved timer template: ${message.template.name}`);
+          return { data: updated };
+        } catch (err: unknown) {
+          return {
+            error: err instanceof Error ? err.message : 'Failed to save timer template',
+          };
+        }
+      }
+
+      case 'DeleteTimerTemplate': {
+        try {
+          const existing = await timerTemplates.getValue();
+          const updated = existing.filter((t) => t.id !== message.id);
+          await timerTemplates.setValue(updated);
+          console.log(`${LOG_PREFIX} Deleted timer template: ${message.id}`);
+          return { data: { deleted: true } };
+        } catch (err: unknown) {
+          return {
+            error: err instanceof Error ? err.message : 'Failed to delete timer template',
+          };
+        }
+      }
+
+      case 'StartTimerFromTemplate': {
+        try {
+          const existing = await timerTemplates.getValue();
+          const template = existing.find((t) => t.id === message.id);
+          if (!template) {
+            return { error: `Timer template not found: ${message.id}` };
+          }
+
+          const now = new Date();
+          const begin = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}T${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+
+          const startResult = await api.startTimesheet({
+            begin,
+            project: template.projectId,
+            activity: template.activityId,
+            description: template.description || undefined,
+            tags: template.tags || undefined,
+          });
+
+          if (startResult.data) {
+            await activeTimesheet.setValue(startResult.data);
+            if (template.tags) {
+              await lastUsedTags.setValue(template.tags.split(',').map((t) => t.trim()));
+            }
+            console.log(
+              `${LOG_PREFIX} Started timer from template "${template.name}" — entry id: ${startResult.data.id}`,
+            );
+          }
+
+          return startResult;
+        } catch (err: unknown) {
+          return {
+            error: err instanceof Error ? err.message : 'Failed to start timer from template',
           };
         }
       }

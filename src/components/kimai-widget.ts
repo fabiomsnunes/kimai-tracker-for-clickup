@@ -7,8 +7,10 @@
  * Vanilla HTMLElement implementation (no Lit dependency).
  */
 
-import { lastUsedTags } from '~/lib/storage';
+import { lastUsedTags, timerTemplates, activeTimesheet } from '~/lib/storage';
+import { sendMessage } from '~/lib/messages';
 
+import type { TimerTemplate } from '~/lib/api/types';
 import type { TaskSelection } from './kimai-task-picker';
 
 // Ensure sub-components are registered
@@ -121,6 +123,99 @@ const WIDGET_STYLES = `
   .minimized .widget-container {
     width: auto;
   }
+
+  .templates-section {
+    border-bottom: 1px solid #e2e8f0;
+    padding-bottom: 12px;
+  }
+
+  .templates-section-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: #94a3b8;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 8px;
+  }
+
+  .template-buttons {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .template-btn {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    padding: 7px 10px;
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 13px;
+    font-family: inherit;
+    text-align: left;
+    gap: 8px;
+    transition:
+      background-color 0.15s ease,
+      border-color 0.15s ease;
+  }
+
+  .template-btn:hover {
+    background: #e2e8f0;
+    border-color: #cbd5e1;
+  }
+
+  .template-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .template-btn-icon {
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #22c55e;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    color: white;
+    font-weight: 700;
+  }
+
+  .template-btn-name {
+    flex: 1;
+    font-weight: 500;
+    color: #1e293b;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .template-btn-detail {
+    font-size: 11px;
+    color: #94a3b8;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100px;
+  }
+
+  .template-btn-error {
+    font-size: 11px;
+    color: #ef4444;
+    margin-top: 4px;
+    padding: 0 10px;
+  }
+
+  .templates-empty {
+    font-size: 12px;
+    color: #94a3b8;
+    font-style: italic;
+  }
 `;
 
 export class KimaiWidget extends HTMLElement {
@@ -129,6 +224,11 @@ export class KimaiWidget extends HTMLElement {
   private _activityId: number | null = null;
   private _description = '';
   private _tags: string[] = [];
+  private _templates: TimerTemplate[] = [];
+  private _templateErrors: Map<string, string> = new Map();
+  private _hasActiveTimer = false;
+  private _unwatchTemplates: (() => void) | null = null;
+  private _unwatchActiveTimesheet: (() => void) | null = null;
 
   // DOM references
   private _collapseBtn!: HTMLButtonElement;
@@ -137,6 +237,8 @@ export class KimaiWidget extends HTMLElement {
   private _taskPickerEl!: HTMLElement;
   private _textarea!: HTMLTextAreaElement;
   private _tagInputEl!: HTMLElement;
+  private _templatesSection!: HTMLDivElement;
+  private _templateButtonsContainer!: HTMLDivElement;
 
   // Arrow function fields used as event listeners — own properties set during
   // class-field initialization, capturing `this` via closure. This avoids
@@ -182,6 +284,26 @@ export class KimaiWidget extends HTMLElement {
       tagInput.value = [...tags];
       this._syncTimerProperties();
     });
+
+    // Load templates and watch for changes
+    void timerTemplates.getValue().then((templates) => {
+      this._templates = templates;
+      this._renderTemplateButtons();
+    });
+    this._unwatchTemplates = timerTemplates.watch((templates) => {
+      this._templates = templates;
+      this._renderTemplateButtons();
+    });
+
+    // Watch active timesheet to enable/disable template buttons
+    void activeTimesheet.getValue().then((entry) => {
+      this._hasActiveTimer = entry !== null;
+      this._renderTemplateButtons();
+    });
+    this._unwatchActiveTimesheet = activeTimesheet.watch((entry) => {
+      this._hasActiveTimer = entry !== null;
+      this._renderTemplateButtons();
+    });
   }
 
   disconnectedCallback(): void {
@@ -189,6 +311,14 @@ export class KimaiWidget extends HTMLElement {
     this._textarea.removeEventListener('input', this._boundOnDescriptionInput);
     this._taskPickerEl.removeEventListener('task-selected', this._boundOnTaskSelected);
     this._tagInputEl.removeEventListener('tags-changed', this._boundOnTagsChanged);
+    if (this._unwatchTemplates) {
+      this._unwatchTemplates();
+      this._unwatchTemplates = null;
+    }
+    if (this._unwatchActiveTimesheet) {
+      this._unwatchActiveTimesheet();
+      this._unwatchActiveTimesheet = null;
+    }
   }
 
   private readonly _buildDOM = () => {
@@ -227,6 +357,18 @@ export class KimaiWidget extends HTMLElement {
     // Body
     this._body = document.createElement('div');
     this._body.className = 'widget-body';
+
+    // Templates section (shown only when templates exist)
+    this._templatesSection = document.createElement('div');
+    this._templatesSection.className = 'templates-section';
+    this._templatesSection.style.display = 'none';
+    const templatesLabel = document.createElement('div');
+    templatesLabel.className = 'templates-section-label';
+    templatesLabel.textContent = 'Quick Start';
+    this._templateButtonsContainer = document.createElement('div');
+    this._templateButtonsContainer.className = 'template-buttons';
+    this._templatesSection.appendChild(templatesLabel);
+    this._templatesSection.appendChild(this._templateButtonsContainer);
 
     // Timer section
     const timerSection = document.createElement('div');
@@ -269,6 +411,7 @@ export class KimaiWidget extends HTMLElement {
     tagsSection.appendChild(this._tagInputEl);
 
     // Assemble body
+    this._body.appendChild(this._templatesSection);
     this._body.appendChild(timerSection);
     this._body.appendChild(this._taskPickerEl);
     this._body.appendChild(descSection);
@@ -306,6 +449,69 @@ export class KimaiWidget extends HTMLElement {
     }
     this._collapseBtn.textContent = this._collapsed ? '+' : '-';
     this._collapseBtn.title = this._collapsed ? 'Expand' : 'Collapse';
+  };
+
+  private readonly _renderTemplateButtons = () => {
+    // Show/hide templates section
+    if (this._templates.length === 0) {
+      this._templatesSection.style.display = 'none';
+      return;
+    }
+    this._templatesSection.style.display = '';
+
+    // Clear and rebuild buttons
+    while (this._templateButtonsContainer.firstChild) {
+      this._templateButtonsContainer.removeChild(this._templateButtonsContainer.firstChild);
+    }
+
+    for (const template of this._templates) {
+      const btn = document.createElement('button');
+      btn.className = 'template-btn';
+      btn.title = `Start: ${template.projectName} / ${template.activityName}`;
+      btn.disabled = this._hasActiveTimer;
+
+      const icon = document.createElement('span');
+      icon.className = 'template-btn-icon';
+      icon.textContent = '▶';
+
+      const name = document.createElement('span');
+      name.className = 'template-btn-name';
+      name.textContent = template.name;
+
+      const detail = document.createElement('span');
+      detail.className = 'template-btn-detail';
+      detail.textContent = template.activityName;
+
+      btn.appendChild(icon);
+      btn.appendChild(name);
+      btn.appendChild(detail);
+      btn.addEventListener('click', () => void this._startFromTemplate(template.id, btn));
+      this._templateButtonsContainer.appendChild(btn);
+
+      // Show error below the button if there is one
+      const errMsg = this._templateErrors.get(template.id);
+      if (errMsg) {
+        const err = document.createElement('div');
+        err.className = 'template-btn-error';
+        err.textContent = errMsg;
+        this._templateButtonsContainer.appendChild(err);
+      }
+    }
+  };
+
+  private readonly _startFromTemplate = async (id: string, btn: HTMLButtonElement) => {
+    btn.disabled = true;
+    // Clear any previous error for this template
+    this._templateErrors.delete(id);
+    this._renderTemplateButtons();
+
+    const result = await sendMessage({ type: 'StartTimerFromTemplate', id });
+
+    if (result.error) {
+      this._templateErrors.set(id, result.error);
+      this._renderTemplateButtons();
+    }
+    // On success the activeTimesheet watcher will fire and disable all template buttons
   };
 }
 

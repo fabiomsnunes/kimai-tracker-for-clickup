@@ -1,11 +1,12 @@
 /**
  * Options page entry point — registers the options, profile manager,
- * and debug profile editor components.
+ * template manager, and debug profile editor components.
  */
 
 console.log('[kimai-bp:options] Loading options');
 
 import '~/components/kimai-options';
+import '~/components/kimai-template-manager';
 import '~/components/kimai-profile-manager';
 import '~/components/kimai-pattern-manager';
 import '~/components/kimai-debug-profile-editor';
