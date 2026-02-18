@@ -3170,3 +3170,60 @@ or after construction.
 - `pnpm format:check` — All files formatted
 - `pnpm test:unit` — 149/149 tests pass
 - Build output verified: `class Le extends HTMLElement { constructor() { super(), ...[all arrow field assignments]..., this.attachShadow(...), this._buildDOM() } disconnectedCallback() {...} }` — no prototype methods
+
+---
+
+## 2026-02-18 — Fix #7 Iteration 6: kimai-timer, kimai-task-picker, remove global widget
+
+### Problem
+
+After fixing `KimaiWidget`, two more Firefox upgrade-reaction errors remained:
+
+1. `TypeError: this._watchActiveTimesheet is not a function` — `kimai-timer`'s `connectedCallback` called a prototype method during upgrade.
+2. `TypeError: this._fetchCustomers is not a function` — `kimai-task-picker`'s `connectedCallback` called a prototype method during upgrade.
+3. **Global widget on ALL unmatched pages** — the `else` branch in `content.ts` always injected the global floating widget on pages with no profile match, causing errors (and undesired UX) on arbitrary sites.
+
+### Fix Applied
+
+Same pattern as `KimaiWidget` — convert all private methods to **readonly arrow function class fields**.
+
+#### `src/components/kimai-timer.ts`
+
+Full rewrite: all private methods converted to `private readonly` arrow fields:
+
+- `_formatTime`, `_render`, `_clearInterval`, `_startTicking`, `_watchActiveTimesheet`, `_refreshActiveTimesheets`, `_handleStart`, `_handleStop`
+
+`connectedCallback` removed entirely. `_watchActiveTimesheet()` and `_refreshActiveTimesheets()` now called from the constructor. `disconnectedCallback` retained for cleanup.
+
+#### `src/components/kimai-task-picker.ts`
+
+`_fetchCustomers` converted from prototype method to `private readonly` arrow field. Old `connectedCallback` removed. `this._fetchCustomers()` call moved to end of constructor.
+
+#### `src/entrypoints/content.ts`
+
+- The `else` branch calling `await injectGlobalWidget(ctx)` replaced with a simple `console.log` log line.
+- The `injectGlobalWidget` function itself removed entirely (was now unused, causing a lint error).
+- File header comment updated to reflect the new "does nothing on unmatched pages" behaviour.
+
+### Why `kimai-tag-input.ts` Was Not Changed
+
+`KimaiTagInput` extends plain `HTMLElement` (not Lit), has no `connectedCallback`, and all event listeners in its constructor use inline arrow functions `(e) => this._method(e)` — which capture `this` via closure rather than prototype lookup. It is unaffected by the upgrade-reaction bug.
+
+### Lint Issue Caught
+
+After removing the `injectGlobalWidget` call, ESLint flagged:
+
+```
+'injectGlobalWidget' is defined but never used  @typescript-eslint/no-unused-vars
+```
+
+Fixed by also removing the function body and its section comment.
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test:unit` — 149/149 tests pass
+
+**Commit:** `50f8910` — fix: convert kimai-timer and kimai-task-picker methods to arrow fields; remove global widget fallback
