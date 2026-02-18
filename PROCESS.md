@@ -3054,3 +3054,47 @@ only one on that element.
 - `pnpm lint` — 0 warnings/errors
 - `pnpm format:check` — All files formatted
 - `pnpm test:unit` — 149/149 tests pass
+
+---
+
+### Follow-up 2: TypeError — `this._buildDOM is not a function`
+
+After fixing the double `attachShadow`, a new error appeared:
+
+```
+[kimai-bp:content] No profile matched, showing global widget
+TypeError: this._buildDOM is not a function
+```
+
+**Root cause:** `KimaiWidget.connectedCallback()` called `this._buildDOM()`.
+In certain Chromium/WXT lifecycle edge cases — specifically during element
+upgrade (when `customElements.define` runs after the element is already in the
+DOM) — the browser calls `connectedCallback` on the element before the full
+prototype chain is resolved. In this state, `this._buildDOM` appears as
+`undefined` even though `_buildDOM` exists on `KimaiWidget.prototype` in the
+compiled output.
+
+The underlying pattern: WXT's `createShadowRootUi` attaches the shadow host to
+the document first, then calls `onMount`. Inside `onMount`, `document.createElement('kimai-widget')` creates and immediately connects the element to the (now-live) shadow DOM. If `customElements.define('kimai-widget', KimaiWidget)` has already run, the element is upgraded on connection and `connectedCallback` fires. But the upgrade path in some browser versions does not guarantee that prototype method lookups work before the constructor's class-field assignments have completed — producing the `_buildDOM is not a function` error.
+
+**Fix:** Moved all DOM construction — `attachShadow`, handler binding, and the full DOM tree build — into the **constructor**, eliminating `connectedCallback` as the initialization entry point. The constructor always runs with a fully intact prototype chain, so all private methods (`_onTaskSelected`, `_onDescriptionInput`, `_toggleCollapse`, `_buildDOM`) are accessible via `this` at bind/call time.
+
+Key changes in `kimai-widget.ts`:
+
+- Bound handler fields declared with `!` (definitely assigned in constructor)
+- `this._boundOnTaskSelected`, `_boundOnDescriptionInput`, `_boundToggleCollapse` bound in constructor body (not as class-field initializers)
+- `this.attachShadow({ mode: 'open' })` remains in constructor
+- `this._buildDOM()` called from constructor (not from `connectedCallback`)
+- `connectedCallback()` removed entirely
+- `disconnectedCallback()` kept for cleanup
+
+**File changed:** `src/components/kimai-widget.ts`
+
+**Commit:** `1419523` — fix: build KimaiWidget DOM in constructor to avoid connectedCallback prototype timing (#7)
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test:unit` — 149/149 tests pass
