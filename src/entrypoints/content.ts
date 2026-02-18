@@ -1202,7 +1202,13 @@ async function injectGlobalWidget(ctx: ContentScriptCtx): Promise<void> {
   await import('~/components/kimai-widget');
 
   const ui = await createShadowRootUi(ctx, {
-    name: 'kimai-widget',
+    // Use a distinct host tag so createIsolatedElement does not call
+    // attachShadow() on the <kimai-widget> element itself. If name were
+    // 'kimai-widget', createElement('kimai-widget') would trigger
+    // KimaiWidget's constructor (which calls attachShadow), and then
+    // createIsolatedElement would try to attach a second shadow root —
+    // throwing "Unable to re-attach to existing ShadowDOM". See #7.
+    name: 'kimai-widget-host',
     position: 'overlay',
     zIndex: 2147483647,
     onMount(container) {

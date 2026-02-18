@@ -3011,3 +3011,46 @@ any DOM event listeners are attached, regardless of script context state.
 - `pnpm lint` — 0 warnings/errors
 - `pnpm format:check` — All files formatted
 - `pnpm test:unit` — 149/149 tests pass
+
+---
+
+### Follow-up: NotSupportedError — Unable to re-attach to existing ShadowDOM
+
+After the first fix landed, a new error appeared on the same pages:
+
+```
+[kimai-bp:content] No profile matched, showing global widget
+NotSupportedError: Element.attachShadow: Unable to re-attach to existing ShadowDOM
+```
+
+**Root cause:** `createShadowRootUi` delegates to `@webext-core/isolated-element`'s
+`createIsolatedElement()`, which does:
+
+```js
+const parentElement = document.createElement(name); // name = 'kimai-widget'
+const shadow = parentElement.attachShadow({ mode }); // SECOND attachShadow — throws
+```
+
+With `name: 'kimai-widget'`, `document.createElement('kimai-widget')` upgrades the
+element to a `KimaiWidget` instance, running `KimaiWidget`'s constructor which calls
+`this.attachShadow({ mode: 'open' })` — the **first** attach. Then `createIsolatedElement`
+immediately calls `parentElement.attachShadow()` on the same element — the **second**
+attach — which throws `NotSupportedError`.
+
+**Fix:** Changed `name: 'kimai-widget'` to `name: 'kimai-widget-host'` in the
+`createShadowRootUi()` call in `injectGlobalWidget()`. `kimai-widget-host` is not a
+registered custom element, so `document.createElement('kimai-widget-host')` creates a
+plain `HTMLElement`. `createIsolatedElement` attaches its shadow root to this host and
+builds its isolated DOM inside it. The actual `<kimai-widget>` element is then created
+separately inside `onMount()` — where `KimaiWidget`'s own `attachShadow` call is the
+only one on that element.
+
+**File changed:** `src/entrypoints/content.ts` — `name: 'kimai-widget'` →
+`name: 'kimai-widget-host'` with an explanatory comment.
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test:unit` — 149/149 tests pass
