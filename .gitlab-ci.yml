@@ -4,6 +4,7 @@
 #   lint    — ESLint, Prettier, TypeScript checks (every push/MR)
 #   test    — Vitest unit tests (every push/MR)
 #   build   — WXT builds for Chrome and Firefox (every push/MR)
+#   tag     — Auto-create a vX.Y.Z tag when package.json version changes (main only)
 #   release — Package zips + create GitLab release (tags only: v*)
 #   publish — Upload to Chrome Web Store + Firefox AMO (tags only, manual)
 #
@@ -19,6 +20,7 @@ stages:
   - lint
   - test
   - build
+  - tag
   - release
   - publish
 
@@ -84,6 +86,44 @@ build:firefox:
     paths:
       - .output/firefox-mv3/
     expire_in: 1 week
+
+# ─── TAG STAGE (main branch only) ───────────────────────────────────────────
+#
+# Reads the version from package.json, checks whether a matching vX.Y.Z tag
+# already exists, and creates it via the GitLab API if not. The new tag will
+# trigger a fresh pipeline that runs the release stage below.
+
+auto-tag:
+  stage: tag
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main" && $CI_COMMIT_TAG == null
+  needs: []
+  before_script: []
+  cache: []
+  image: alpine:latest
+  script:
+    - apk add --no-cache curl jq > /dev/null
+    - VERSION=$(cat package.json | jq -r '.version')
+    - TAG="v${VERSION}"
+    - echo "Package version is ${VERSION}, checking for tag ${TAG}..."
+    - |
+      STATUS=$(curl --silent --output /dev/null --write-out "%{http_code}" \
+        --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/tags/${TAG}")
+    - |
+      if [ "$STATUS" = "200" ]; then
+        echo "Tag ${TAG} already exists — skipping."
+      else
+        echo "Tag ${TAG} does not exist — creating..."
+        RESPONSE=$(curl --silent --fail \
+          --request POST \
+          --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+          --header "Content-Type: application/json" \
+          --data "{\"tag_name\": \"${TAG}\", \"ref\": \"${CI_COMMIT_SHA}\"}" \
+          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/tags")
+        echo "$RESPONSE" | jq '{name: .name, commit: .commit.id}'
+        echo "Tag ${TAG} created successfully."
+      fi
 
 # ─── RELEASE STAGE (tags only) ──────────────────────────────────────────────
 
