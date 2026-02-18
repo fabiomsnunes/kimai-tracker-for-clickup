@@ -897,6 +897,7 @@ async function showTrackDialog(
       tagTextInput.placeholder = selectedTags.length === 0 ? 'Add tags...' : '';
     }
 
+    tagsContainer.appendChild(tagTextInput);
     renderTagChips();
 
     let tagDebounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -971,7 +972,6 @@ async function showTrackDialog(
     });
 
     tagsContainer.addEventListener('click', () => tagTextInput.focus());
-    tagsContainer.appendChild(tagTextInput);
     tagsWrapper.appendChild(tagsContainer);
     tagsWrapper.appendChild(tagSuggestionsEl);
     tagsLabel.appendChild(tagsWrapper);
