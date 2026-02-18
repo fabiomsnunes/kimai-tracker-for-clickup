@@ -212,7 +212,7 @@ export class KimaiTimer extends HTMLElement {
         project: this.projectId,
         activity: this.activityId,
         description: this.description || undefined,
-        tags: this.tags.length > 0 ? this.tags : undefined,
+        tags: this.tags.length > 0 ? this.tags.join(',') : undefined,
       },
     });
 
