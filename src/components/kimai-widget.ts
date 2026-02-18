@@ -134,10 +134,11 @@ export class KimaiWidget extends HTMLElement {
   private _taskPickerEl!: HTMLElement;
   private _textarea!: HTMLTextAreaElement;
 
-  // Bound handlers
-  private _boundOnTaskSelected = this._onTaskSelected.bind(this);
-  private _boundOnDescriptionInput = this._onDescriptionInput.bind(this);
-  private _boundToggleCollapse = this._toggleCollapse.bind(this);
+  // Bound handler references — set in _buildDOM() so they are always
+  // initialized before use, avoiding class-field evaluation-order issues.
+  private _boundOnTaskSelected: EventListener = () => {};
+  private _boundOnDescriptionInput: EventListener = () => {};
+  private _boundToggleCollapse: () => void = () => {};
 
   constructor() {
     super();
@@ -151,13 +152,15 @@ export class KimaiWidget extends HTMLElement {
   disconnectedCallback(): void {
     this._collapseBtn.removeEventListener('click', this._boundToggleCollapse);
     this._textarea.removeEventListener('input', this._boundOnDescriptionInput);
-    this._taskPickerEl.removeEventListener(
-      'task-selected',
-      this._boundOnTaskSelected as EventListener,
-    );
+    this._taskPickerEl.removeEventListener('task-selected', this._boundOnTaskSelected);
   }
 
   private _buildDOM(): void {
+    // Re-bind handlers here to ensure the correct `this` context.
+    this._boundOnTaskSelected = this._onTaskSelected.bind(this) as EventListener;
+    this._boundOnDescriptionInput = this._onDescriptionInput.bind(this) as EventListener;
+    this._boundToggleCollapse = this._toggleCollapse.bind(this);
+
     const shadow = this.shadowRoot!;
 
     // Styles
@@ -203,10 +206,7 @@ export class KimaiWidget extends HTMLElement {
 
     // Task picker
     this._taskPickerEl = document.createElement('kimai-task-picker');
-    this._taskPickerEl.addEventListener(
-      'task-selected',
-      this._boundOnTaskSelected as EventListener,
-    );
+    this._taskPickerEl.addEventListener('task-selected', this._boundOnTaskSelected);
 
     // Description section
     const descSection = document.createElement('div');

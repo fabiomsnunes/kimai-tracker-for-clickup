@@ -2899,3 +2899,115 @@ Also updated AGENTS.md to document the corrected command list.
 ### Verification
 
 - `pnpm build` — Chrome MV3 + Firefox MV3 both build successfully (267 kB each)
+
+---
+
+## 2026-02-18 — Fix: Console Errors on Sites Without Matching Profiles (#7)
+
+### Problem
+
+When visiting any page that has no matching platform profile (e.g.
+`https://ecaguide.org/modeler-storybook`), the browser console shows:
+
+```
+[kimai-bp:content] Content script loaded
+[kimai-bp:content] No profile matched, showing global widget
+Security Error: Content at https://ecaguide.org/… may not load or link to
+  moz-extension://0acdd385-5b26-409f-a4ad-cb34570eab5e/content-scripts/content.css.
+TypeError: can't access property "bind", this._onTaskSelected is undefined
+TypeError: can't access property "bind", this._onTaskSelected is undefined
+```
+
+Two distinct errors on every page that doesn't match a profile.
+
+### Root Cause 1: `cssInjectionMode: 'ui'` in Content Script
+
+`content.ts` declared `cssInjectionMode: 'ui'` in `defineContentScript()`.
+
+This option tells WXT to inject the content script's CSS bundle into the
+Shadow Root of any UI created with `createShadowRootUi()`. To do this, WXT
+generates a `<link rel="stylesheet" href="moz-extension://…/content-scripts/content.css">`
+element at the time `createShadowRootUi()` is called.
+
+Firefox enforces a strict Content Security Policy on web page origins —
+resources from `moz-extension://` URLs cannot be loaded by cross-origin web
+pages. The `Security Error` fires every time the global widget is mounted.
+
+Additionally, the content script does **not import any CSS files**. All styles
+in the widget components are injected as inline `<style>` elements with
+`textContent` (a deliberate choice from the Lit→HTMLElement migration). The
+`cssInjectionMode: 'ui'` option had no benefit — it only added a broken CSS
+link that Firefox rejected.
+
+**Chrome does not have this restriction** (`chrome-extension://` URLs load
+without CSP issues), which is why the error only appeared in Firefox.
+
+**Fix:** Removed `cssInjectionMode: 'ui'` from `defineContentScript()` in
+`content.ts`. Without this option, WXT does not generate any `<link>` tags,
+and `createShadowRootUi()` works correctly using only the inline styles
+provided by the widget components.
+
+### Root Cause 2: `_onTaskSelected` Undefined in kimai-widget.ts
+
+After the Security Error fires, Firefox partially aborts the content script
+context. The subsequent error:
+
+```
+TypeError: can't access property "bind", this._onTaskSelected is undefined
+```
+
+occurs during `KimaiWidget`'s initialization. The class had:
+
+```typescript
+// Class field initializer — runs at construction time
+private _boundOnTaskSelected = this._onTaskSelected.bind(this);
+```
+
+With `useDefineForClassFields: false` in `tsconfig.json` (TypeScript emits
+class fields as constructor assignments), the field initializer runs during
+`super()` before the constructor body completes. In a partially aborted script
+context (after the CSS Security Error), `this._onTaskSelected` may not be
+accessible as expected, resulting in `undefined.bind(this)` throwing the
+TypeError.
+
+Even outside the abort scenario, initializing bound handlers as class field
+initializers is fragile — the binding depends on method prototype availability
+at the exact moment field initializers execute.
+
+**Fix:** Changed the bound handler fields in `kimai-widget.ts` to use
+no-op placeholder values as field initializers, and moved the actual `.bind()`
+calls to the top of `_buildDOM()` (which is called from `connectedCallback()`
+when the element is fully attached to the DOM and the prototype chain is
+guaranteed to be intact):
+
+```typescript
+// Field declarations with safe no-op placeholders
+private _boundOnTaskSelected: EventListener = () => {};
+private _boundOnDescriptionInput: EventListener = () => {};
+private _boundToggleCollapse: () => void = () => {};
+
+// Real binding in _buildDOM(), called from connectedCallback()
+private _buildDOM(): void {
+  this._boundOnTaskSelected = this._onTaskSelected.bind(this) as EventListener;
+  this._boundOnDescriptionInput = this._onDescriptionInput.bind(this) as EventListener;
+  this._boundToggleCollapse = this._toggleCollapse.bind(this);
+  // ... DOM construction
+}
+```
+
+This ensures the bound handlers are always set to the correct functions before
+any DOM event listeners are attached, regardless of script context state.
+
+### Files Changed
+
+| File                             | Change                                                                |
+| -------------------------------- | --------------------------------------------------------------------- |
+| `src/entrypoints/content.ts`     | Removed `cssInjectionMode: 'ui'` from `defineContentScript()`         |
+| `src/components/kimai-widget.ts` | Moved bound handler initialization from class fields to `_buildDOM()` |
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test:unit` — 149/149 tests pass

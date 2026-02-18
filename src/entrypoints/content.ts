@@ -77,7 +77,6 @@ function waitForSelector(ctx: ContentScriptCtx, selector: string): Promise<void>
 
 export default defineContentScript({
   matches: ['<all_urls>'],
-  cssInjectionMode: 'ui',
 
   async main(ctx) {
     console.log(`${LOG_PREFIX} Content script loaded`);
