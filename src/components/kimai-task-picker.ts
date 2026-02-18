@@ -101,6 +101,27 @@ export class KimaiTaskPicker extends HTMLElement {
 
   private _errorEl!: HTMLSpanElement;
 
+  // Arrow field so the Firefox upgrade reaction cannot see an undefined
+  // prototype method when the constructor calls it. See #7.
+  private readonly _fetchCustomers = async () => {
+    this._loadingCustomers = true;
+    this._error = '';
+    this._render();
+
+    const result = await sendMessage({ type: 'FetchCustomers' });
+
+    this._loadingCustomers = false;
+
+    if (result.error) {
+      this._error = result.error;
+      this._render();
+      return;
+    }
+
+    this._customers = result.data ?? [];
+    this._render();
+  };
+
   constructor() {
     super();
     const shadow = this.attachShadow({ mode: 'open' });
@@ -166,32 +187,13 @@ export class KimaiTaskPicker extends HTMLElement {
     this._errorEl.className = 'error';
     this._errorEl.style.display = 'none';
     shadow.appendChild(this._errorEl);
-  }
 
-  connectedCallback() {
+    // Fetch customers immediately. Done in constructor (not connectedCallback)
+    // to avoid Firefox upgrade reaction prototype-lookup failures. See #7.
     this._fetchCustomers();
   }
 
   /* ── Data fetching ── */
-
-  private async _fetchCustomers() {
-    this._loadingCustomers = true;
-    this._error = '';
-    this._render();
-
-    const result = await sendMessage({ type: 'FetchCustomers' });
-
-    this._loadingCustomers = false;
-
-    if (result.error) {
-      this._error = result.error;
-      this._render();
-      return;
-    }
-
-    this._customers = result.data ?? [];
-    this._render();
-  }
 
   private async _fetchProjects(customerId: number) {
     this._loadingProjects = true;

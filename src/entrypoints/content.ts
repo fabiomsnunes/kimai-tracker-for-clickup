@@ -10,7 +10,7 @@
  * - Matched elements are highlighted with colored debug overlays
  *
  * When no profile matches:
- * - Shows the global floating Kimai widget as a fallback
+ * - Does nothing (the global floating widget fallback was removed; see #7)
  *
  * Uses WXT's createShadowRootUi() for complete style isolation.
  * Never calls the Kimai API directly — all communication goes through
@@ -99,9 +99,11 @@ export default defineContentScript({
 
       await injectProfileWidgets(ctx, profile, isDebug);
     } else {
-      // No profile — show global floating widget
-      console.log(`${LOG_PREFIX} No profile matched, showing global widget`);
-      await injectGlobalWidget(ctx);
+      // No profile matched — do nothing. The global floating widget is no
+      // longer injected on every unmatched page; it served as a development
+      // scaffold but is not appropriate as a production fallback on arbitrary
+      // sites. See #7.
+      console.log(`${LOG_PREFIX} No profile matched, skipping`);
     }
   },
 });
@@ -1186,40 +1188,4 @@ function applyDebugOverlays(profile: InstalledProfile, matchResult: PageMatchRes
         `Check that issueId/issueTitle elements are descendants of itemContainer.`,
     );
   }
-}
-
-// ---------------------------------------------------------------------------
-// Global widget fallback (no profile match)
-// ---------------------------------------------------------------------------
-
-/** Inject the global floating Kimai widget as an overlay. */
-async function injectGlobalWidget(ctx: ContentScriptCtx): Promise<void> {
-  // Dynamic import: registers Lit custom elements (kimai-widget, kimai-timer,
-  // kimai-task-picker, kimai-tag-input) only when actually needed. A top-level
-  // import would call customElements.define() at module-evaluation time, before
-  // the DOM environment is guaranteed to be ready — causing "Cannot read
-  // properties of null (reading 'define')" in Chromium. See #6.
-  await import('~/components/kimai-widget');
-
-  const ui = await createShadowRootUi(ctx, {
-    // Use a distinct host tag so createIsolatedElement does not call
-    // attachShadow() on the <kimai-widget> element itself. If name were
-    // 'kimai-widget', createElement('kimai-widget') would trigger
-    // KimaiWidget's constructor (which calls attachShadow), and then
-    // createIsolatedElement would try to attach a second shadow root —
-    // throwing "Unable to re-attach to existing ShadowDOM". See #7.
-    name: 'kimai-widget-host',
-    position: 'overlay',
-    zIndex: 2147483647,
-    onMount(container) {
-      const widget = document.createElement('kimai-widget');
-      container.appendChild(widget);
-      return widget;
-    },
-    onRemove(widget) {
-      widget?.remove();
-    },
-  });
-
-  ui.mount();
 }

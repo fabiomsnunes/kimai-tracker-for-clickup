@@ -107,6 +107,135 @@ export class KimaiTimer extends HTMLElement {
   private _buttonEl!: HTMLButtonElement;
   private _errorEl!: HTMLSpanElement;
 
+  // All private methods are arrow fields to avoid prototype lookups during the
+  // Firefox custom element upgrade reaction. See #7.
+
+  private readonly _formatTime = (totalSeconds: number): string => {
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+    return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+  };
+
+  private readonly _render = () => {
+    const isActive = this._activeEntry !== null;
+
+    this._timerDisplay.textContent = this._formatTime(this._elapsed);
+    this._timerDisplay.className = `timer-display ${isActive ? 'active' : 'idle'}`;
+
+    if (this._activeEntry?.description) {
+      this._descriptionEl.textContent = this._activeEntry.description;
+      this._descriptionEl.style.display = '';
+    } else {
+      this._descriptionEl.style.display = 'none';
+      this._descriptionEl.textContent = '';
+    }
+
+    if (isActive) {
+      this._buttonEl.className = 'btn-stop';
+      this._buttonEl.textContent = 'Stop';
+    } else {
+      this._buttonEl.className = 'btn-start';
+      this._buttonEl.textContent = 'Start';
+    }
+    this._buttonEl.disabled = this._loading;
+
+    if (this._error) {
+      this._errorEl.textContent = this._error;
+      this._errorEl.style.display = '';
+    } else {
+      this._errorEl.style.display = 'none';
+      this._errorEl.textContent = '';
+    }
+  };
+
+  private readonly _clearInterval = () => {
+    if (this._intervalId !== null) {
+      clearInterval(this._intervalId);
+      this._intervalId = null;
+    }
+  };
+
+  private readonly _startTicking = (beginIso: string) => {
+    this._clearInterval();
+    const beginMs = new Date(beginIso).getTime();
+    const tick = () => {
+      this._elapsed = Math.floor((Date.now() - beginMs) / 1000);
+      this._render();
+    };
+    tick();
+    this._intervalId = setInterval(tick, 1000);
+  };
+
+  private readonly _watchActiveTimesheet = () => {
+    const unwatch = activeTimesheet.watch((entry) => {
+      this._activeEntry = entry;
+      if (entry) {
+        this._startTicking(entry.begin);
+      } else {
+        this._clearInterval();
+        this._elapsed = 0;
+      }
+      this._render();
+    });
+    this._unwatchStorage = unwatch;
+  };
+
+  private readonly _refreshActiveTimesheets = async () => {
+    const result = await sendMessage({ type: 'GetActiveTimesheets' });
+    if (result.data && result.data.length > 0 && result.data[0]) {
+      this._activeEntry = result.data[0];
+      this._startTicking(result.data[0].begin);
+      this._render();
+    }
+  };
+
+  private readonly _handleStart = async () => {
+    if (!this.projectId || !this.activityId) {
+      this._error = 'Select a project and activity first';
+      this._render();
+      return;
+    }
+
+    this._loading = true;
+    this._error = '';
+    this._render();
+
+    const now = new Date();
+    const begin = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}T${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+
+    const result = await sendMessage({
+      type: 'StartTimer',
+      data: {
+        begin,
+        project: this.projectId,
+        activity: this.activityId,
+        description: this.description || undefined,
+      },
+    });
+
+    this._loading = false;
+    if (result.error) this._error = result.error;
+    this._render();
+  };
+
+  private readonly _handleStop = async () => {
+    if (!this._activeEntry) return;
+
+    this._loading = true;
+    this._error = '';
+    this._render();
+
+    const result = await sendMessage({
+      type: 'StopTimer',
+      id: this._activeEntry.id,
+    });
+
+    this._loading = false;
+    if (result.error) this._error = result.error;
+    this._render();
+  };
+
   constructor() {
     super();
     const shadow = this.attachShadow({ mode: 'open' });
@@ -146,9 +275,10 @@ export class KimaiTimer extends HTMLElement {
     this._errorEl.className = 'error';
     this._errorEl.style.display = 'none';
     shadow.appendChild(this._errorEl);
-  }
 
-  connectedCallback() {
+    // Start watching storage and fetch current state.
+    // Done in constructor (not connectedCallback) to avoid Firefox upgrade
+    // reaction prototype-lookup failures. See #7.
     this._watchActiveTimesheet();
     this._refreshActiveTimesheets();
   }
@@ -158,156 +288,6 @@ export class KimaiTimer extends HTMLElement {
     if (this._unwatchStorage) {
       this._unwatchStorage();
       this._unwatchStorage = null;
-    }
-  }
-
-  /* ── Storage watcher ── */
-
-  private _watchActiveTimesheet() {
-    const unwatch = activeTimesheet.watch((entry) => {
-      this._activeEntry = entry;
-      if (entry) {
-        this._startTicking(entry.begin);
-      } else {
-        this._clearInterval();
-        this._elapsed = 0;
-      }
-      this._render();
-    });
-    this._unwatchStorage = unwatch;
-  }
-
-  private async _refreshActiveTimesheets() {
-    const result = await sendMessage({ type: 'GetActiveTimesheets' });
-    if (result.data && result.data.length > 0 && result.data[0]) {
-      this._activeEntry = result.data[0];
-      this._startTicking(result.data[0].begin);
-      this._render();
-    }
-  }
-
-  /* ── Timer logic ── */
-
-  private _startTicking(beginIso: string) {
-    this._clearInterval();
-    const beginMs = new Date(beginIso).getTime();
-
-    const tick = () => {
-      this._elapsed = Math.floor((Date.now() - beginMs) / 1000);
-      this._render();
-    };
-
-    tick();
-    this._intervalId = setInterval(tick, 1000);
-  }
-
-  private _clearInterval() {
-    if (this._intervalId !== null) {
-      clearInterval(this._intervalId);
-      this._intervalId = null;
-    }
-  }
-
-  /* ── Event handlers ── */
-
-  private async _handleStart() {
-    if (!this.projectId || !this.activityId) {
-      this._error = 'Select a project and activity first';
-      this._render();
-      return;
-    }
-
-    this._loading = true;
-    this._error = '';
-    this._render();
-
-    const now = new Date();
-    const begin = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}T${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
-
-    const result = await sendMessage({
-      type: 'StartTimer',
-      data: {
-        begin,
-        project: this.projectId,
-        activity: this.activityId,
-        description: this.description || undefined,
-      },
-    });
-
-    this._loading = false;
-
-    if (result.error) {
-      this._error = result.error;
-    }
-
-    this._render();
-  }
-
-  private async _handleStop() {
-    if (!this._activeEntry) return;
-
-    this._loading = true;
-    this._error = '';
-    this._render();
-
-    const result = await sendMessage({
-      type: 'StopTimer',
-      id: this._activeEntry.id,
-    });
-
-    this._loading = false;
-
-    if (result.error) {
-      this._error = result.error;
-    }
-
-    this._render();
-  }
-
-  /* ── Formatting ── */
-
-  private _formatTime(totalSeconds: number): string {
-    const hours = Math.floor(totalSeconds / 3600);
-    const minutes = Math.floor((totalSeconds % 3600) / 60);
-    const seconds = totalSeconds % 60;
-    return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-  }
-
-  /* ── Render (partial DOM updates) ── */
-
-  private _render() {
-    const isActive = this._activeEntry !== null;
-
-    // Timer display
-    this._timerDisplay.textContent = this._formatTime(this._elapsed);
-    this._timerDisplay.className = `timer-display ${isActive ? 'active' : 'idle'}`;
-
-    // Description
-    if (this._activeEntry?.description) {
-      this._descriptionEl.textContent = this._activeEntry.description;
-      this._descriptionEl.style.display = '';
-    } else {
-      this._descriptionEl.style.display = 'none';
-      this._descriptionEl.textContent = '';
-    }
-
-    // Button
-    if (isActive) {
-      this._buttonEl.className = 'btn-stop';
-      this._buttonEl.textContent = 'Stop';
-    } else {
-      this._buttonEl.className = 'btn-start';
-      this._buttonEl.textContent = 'Start';
-    }
-    this._buttonEl.disabled = this._loading;
-
-    // Error
-    if (this._error) {
-      this._errorEl.textContent = this._error;
-      this._errorEl.style.display = '';
-    } else {
-      this._errorEl.style.display = 'none';
-      this._errorEl.textContent = '';
     }
   }
 }
