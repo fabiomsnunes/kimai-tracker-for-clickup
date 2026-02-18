@@ -4,7 +4,7 @@ Cross-browser extension for [Kimai](https://www.kimai.org/) time-tracking. Injec
 
 ## Features
 
-- **Start/stop timers** from any web page via a floating widget or the extension popup
+- **Start/stop timers** from any web page via the extension popup or inline track buttons
 - **Platform profiles** — automatic detection of tasks and issues on supported platforms:
   - GitLab (18.0+)
   - GitHub (2024.1+)
@@ -15,18 +15,15 @@ Cross-browser extension for [Kimai](https://www.kimai.org/) time-tracking. Injec
 - **Tag autocomplete** — search and add tags from your Kimai instance
 - **URL pattern memory** — remembers which customer/project/activity you used for a given URL scope and pre-fills settings on future visits
 - **Profile auto-updates** — installed platform profiles are checked for updates every 6 hours
+- **Timer templates** — save named Quick Start presets (customer/project/activity/tags) for one-click timer starts; synced across devices
 - **Debug mode** — YAML profile editor with live validation and color-coded DOM overlays for profile development
 - **Cross-browser** — Chrome (Manifest V3) and Firefox (Manifest V3, 145.0+)
 
 ## How It Works
 
-The extension has two modes depending on the page you visit:
+When you visit a page on a supported platform (e.g. a GitLab issue, a GitHub issue, a Jira ticket), the content script detects the page and injects compact "Track" buttons next to each issue. Clicking a button opens a dialog to select or confirm customer/project/activity settings and starts a Kimai timer with the issue ID and title pre-filled as the description. URL pattern memory pre-fills the dialog with your last-used settings for that URL scope.
 
-1. **Profile matched** — When the current page matches an installed platform profile (e.g. a GitLab issue page), compact "Track" buttons are injected next to each detected issue. Clicking a button opens a dialog to select or confirm customer/project/activity settings and starts a Kimai timer with the issue ID and title as the description.
-
-2. **No profile matched** — A floating widget overlay appears in the corner of the page with a full timer interface: task picker, description field, tag input, and start/stop controls.
-
-The extension popup provides the same timer controls accessible from the toolbar icon on any page.
+The extension popup provides full timer controls accessible from the toolbar icon on any page: task picker, description field, tag input, start/stop, and Quick Start template buttons.
 
 All Kimai API communication is handled by the background service worker. Content scripts and the popup never call the API directly — they send typed messages to the background, which centralizes authentication and state management.
 
@@ -104,6 +101,7 @@ src/
 │   ├── kimai-options.ts            # Settings form
 │   ├── kimai-profile-manager.ts    # Profile browse/install/update UI
 │   ├── kimai-pattern-manager.ts    # URL pattern management UI
+│   ├── kimai-template-manager.ts   # Timer template CRUD UI
 │   └── kimai-debug-profile-editor.ts  # YAML profile editor with live validation
 ├── lib/
 │   ├── api/                # Typed Kimai REST API client
@@ -135,7 +133,7 @@ src/
 | Linting             | ESLint + Prettier                                   |
 | State               | [@wxt-dev/storage](https://wxt.dev/storage)         |
 
-> **Note:** The extension was originally built with [Lit](https://lit.dev/) but migrated to vanilla `HTMLElement`-based web components to eliminate all `innerHTML` usage from the build output, which is required for Mozilla Add-ons (AMO) validation compliance.
+> **Note:** The extension was originally built with [Lit](https://lit.dev/) but migrated to vanilla `HTMLElement`-based web components. When WXT bundles with esbuild and `useDefineForClassFields` is enabled, class field initializers are emitted as `Object.defineProperty` calls, which overwrite the property descriptors that Lit's `_$Ev` lifecycle relies on — causing silent failures when custom elements are upgraded in the content script's page context. Vanilla components avoid this entirely and also produce output with zero `innerHTML`, which is required for Mozilla Add-ons (AMO) validation compliance.
 
 ## Platform Profiles
 
@@ -167,15 +165,15 @@ Enable **Debug Mode** in the extension settings to access the profile editor. Wr
 
 ```bash
 # 1. Bump version in package.json
-# 2. Commit and tag
+# 2. Commit and push
 git add package.json
 git commit -m "chore: bump version to X.Y.Z"
-git tag vX.Y.Z
-git push && git push --tags
-
-# 3. CI pipeline runs: lint → test → build → package → release
-# 4. Manually trigger publish jobs in GitLab CI for Chrome Web Store / Firefox AMO
+git push
 ```
+
+The CI pipeline detects the version change, automatically creates a `vX.Y.Z` git tag, builds and packages both browsers, and creates a GitLab release with the `.zip` files attached as assets.
+
+To publish to the Chrome Web Store or Firefox AMO, manually trigger the corresponding publish jobs in the GitLab CI pipeline for the release tag.
 
 ## License
 
