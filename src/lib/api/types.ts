@@ -126,6 +126,10 @@ export interface TimerTemplate {
   id: string;
   /** Human-readable label shown in the widget and settings */
   name: string;
+  /** Kimai customer ID */
+  customerId: number;
+  /** Human-readable customer name (for display only) */
+  customerName: string;
   /** Kimai project ID */
   projectId: number;
   /** Human-readable project name (for display only) */

@@ -2,8 +2,8 @@
  * Timer template manager component — allows users to create, edit, and
  * delete task-unrelated timer templates used in the toolbar widget.
  *
- * Each template stores a name, project, activity, and optional default
- * description/tags. Templates are started with a single click from
+ * Each template stores a name, customer, project, activity, and optional
+ * default description/tags. Templates are started with a single click from
  * the widget, without needing to select customer/project/activity manually.
  *
  * Vanilla HTMLElement implementation (no Lit dependency).
@@ -11,7 +11,7 @@
 
 import { sendMessage } from '~/lib/messages';
 
-import type { TimerTemplate, Project, Activity } from '~/lib/api/types';
+import type { TimerTemplate, Customer, Project, Activity } from '~/lib/api/types';
 
 // ---------------------------------------------------------------------------
 // Styles
@@ -51,24 +51,17 @@ const STYLES = `
     border-color: #cbd5e1;
   }
 
-  .template-header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 6px;
-  }
-
   .template-name {
     font-size: 14px;
     font-weight: 600;
     color: #1e293b;
+    margin-bottom: 6px;
   }
 
   .template-details {
     font-size: 12px;
     color: #64748b;
-    line-height: 1.5;
+    line-height: 1.6;
     margin-bottom: 8px;
   }
 
@@ -87,7 +80,6 @@ const STYLES = `
     display: flex;
     gap: 8px;
     align-items: center;
-    flex-wrap: wrap;
   }
 
   .empty-state {
@@ -154,11 +146,11 @@ const STYLES = `
   .field select:disabled {
     opacity: 0.5;
     background: #f1f5f9;
+    cursor: not-allowed;
   }
 
   .field textarea {
     resize: vertical;
-    rows: 2;
   }
 
   .form-actions {
@@ -215,12 +207,6 @@ const STYLES = `
     font-size: 11px;
   }
 
-  .btn-add {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-  }
-
   .status-message {
     padding: 8px 12px;
     border-radius: 6px;
@@ -251,12 +237,11 @@ const STYLES = `
 
 export class KimaiTemplateManager extends HTMLElement {
   private _templates: TimerTemplate[] = [];
+  private _customers: Customer[] = [];
   private _projects: Project[] = [];
   private _activities: Activity[] = [];
-  private _showForm = false;
   private _editingId: string | null = null;
   private _statusMessage = '';
-  private _statusType: 'success' | 'error' = 'success';
 
   // DOM references
   private _shadow: ShadowRoot;
@@ -267,6 +252,7 @@ export class KimaiTemplateManager extends HTMLElement {
 
   // Form field references
   private _nameInput!: HTMLInputElement;
+  private _customerSelect!: HTMLSelectElement;
   private _projectSelect!: HTMLSelectElement;
   private _activitySelect!: HTMLSelectElement;
   private _descriptionInput!: HTMLTextAreaElement;
@@ -280,21 +266,25 @@ export class KimaiTemplateManager extends HTMLElement {
 
   async connectedCallback() {
     await this._loadTemplates();
-    await this._loadProjects();
+    await this._loadCustomers();
   }
+
+  // ---------------------------------------------------------------------------
+  // DOM construction
+  // ---------------------------------------------------------------------------
 
   private _buildDOM() {
     const style = document.createElement('style');
     style.textContent = STYLES;
     this._shadow.appendChild(style);
 
-    // Section title
+    // Section title row
     const sectionTitle = document.createElement('div');
     sectionTitle.className = 'section-title';
     const titleSpan = document.createElement('span');
     titleSpan.textContent = 'Timer Templates';
     this._addBtn = document.createElement('button');
-    this._addBtn.className = 'btn-primary btn-small btn-add';
+    this._addBtn.className = 'btn-primary btn-small';
     this._addBtn.textContent = '+ New Template';
     this._addBtn.addEventListener('click', () => this._openCreateForm());
     sectionTitle.appendChild(titleSpan);
@@ -329,91 +319,106 @@ export class KimaiTemplateManager extends HTMLElement {
     const fields = document.createElement('div');
     fields.className = 'form-fields';
 
-    // Name field
-    const nameField = document.createElement('div');
-    nameField.className = 'field';
-    const nameLabel = document.createElement('label');
-    nameLabel.textContent = 'Template Name *';
+    // Name
+    const nameField = this._makeFieldWrapper();
+    nameField.appendChild(this._makeLabel('Template Name *'));
     this._nameInput = document.createElement('input');
     this._nameInput.type = 'text';
     this._nameInput.placeholder = 'e.g. Stand-up, Code Review, Admin';
-    nameField.appendChild(nameLabel);
     nameField.appendChild(this._nameInput);
     fields.appendChild(nameField);
 
-    // Project field
-    const projectField = document.createElement('div');
-    projectField.className = 'field';
-    const projectLabel = document.createElement('label');
-    projectLabel.textContent = 'Project *';
+    // Customer
+    const customerField = this._makeFieldWrapper();
+    customerField.appendChild(this._makeLabel('Customer *'));
+    this._customerSelect = document.createElement('select');
+    this._customerSelect.appendChild(this._makePlaceholderOption('— Select customer —'));
+    this._customerSelect.addEventListener('change', () => void this._onCustomerChange());
+    customerField.appendChild(this._customerSelect);
+    fields.appendChild(customerField);
+
+    // Project (disabled until customer chosen)
+    const projectField = this._makeFieldWrapper();
+    projectField.appendChild(this._makeLabel('Project *'));
     this._projectSelect = document.createElement('select');
-    const projectPlaceholder = document.createElement('option');
-    projectPlaceholder.value = '';
-    projectPlaceholder.textContent = '— Select project —';
-    this._projectSelect.appendChild(projectPlaceholder);
+    this._projectSelect.disabled = true;
+    this._projectSelect.appendChild(this._makePlaceholderOption('— Select project —'));
     this._projectSelect.addEventListener('change', () => void this._onProjectChange());
-    projectField.appendChild(projectLabel);
     projectField.appendChild(this._projectSelect);
     fields.appendChild(projectField);
 
-    // Activity field
-    const activityField = document.createElement('div');
-    activityField.className = 'field';
-    const activityLabel = document.createElement('label');
-    activityLabel.textContent = 'Activity *';
+    // Activity (disabled until project chosen)
+    const activityField = this._makeFieldWrapper();
+    activityField.appendChild(this._makeLabel('Activity *'));
     this._activitySelect = document.createElement('select');
     this._activitySelect.disabled = true;
-    const activityPlaceholder = document.createElement('option');
-    activityPlaceholder.value = '';
-    activityPlaceholder.textContent = '— Select activity —';
-    this._activitySelect.appendChild(activityPlaceholder);
-    activityField.appendChild(activityLabel);
+    this._activitySelect.appendChild(this._makePlaceholderOption('— Select activity —'));
     activityField.appendChild(this._activitySelect);
     fields.appendChild(activityField);
 
-    // Description field
-    const descField = document.createElement('div');
-    descField.className = 'field';
-    const descLabel = document.createElement('label');
-    descLabel.textContent = 'Default Description (optional)';
+    // Description
+    const descField = this._makeFieldWrapper();
+    descField.appendChild(this._makeLabel('Default Description (optional)'));
     this._descriptionInput = document.createElement('textarea');
     this._descriptionInput.rows = 2;
     this._descriptionInput.placeholder = 'Pre-filled description when starting this template';
-    descField.appendChild(descLabel);
     descField.appendChild(this._descriptionInput);
     fields.appendChild(descField);
 
-    // Tags field
-    const tagsField = document.createElement('div');
-    tagsField.className = 'field';
-    const tagsLabel = document.createElement('label');
-    tagsLabel.textContent = 'Default Tags (optional, comma-separated)';
+    // Tags
+    const tagsField = this._makeFieldWrapper();
+    tagsField.appendChild(this._makeLabel('Default Tags (optional, comma-separated)'));
     this._tagsInput = document.createElement('input');
     this._tagsInput.type = 'text';
     this._tagsInput.placeholder = 'e.g. internal, meeting';
-    tagsField.appendChild(tagsLabel);
     tagsField.appendChild(this._tagsInput);
     fields.appendChild(tagsField);
 
     card.appendChild(fields);
 
-    // Form actions
+    // Actions
     const formActions = document.createElement('div');
     formActions.className = 'form-actions';
+
     const saveBtn = document.createElement('button');
     saveBtn.className = 'btn-primary';
     saveBtn.textContent = 'Save Template';
     saveBtn.addEventListener('click', () => void this._saveTemplate());
+
     const cancelBtn = document.createElement('button');
     cancelBtn.className = 'btn-secondary';
     cancelBtn.textContent = 'Cancel';
     cancelBtn.addEventListener('click', () => this._closeForm());
+
     formActions.appendChild(saveBtn);
     formActions.appendChild(cancelBtn);
     card.appendChild(formActions);
 
     return card;
   }
+
+  private _makeFieldWrapper(): HTMLDivElement {
+    const div = document.createElement('div');
+    div.className = 'field';
+    return div;
+  }
+
+  private _makeLabel(text: string): HTMLLabelElement {
+    const label = document.createElement('label');
+    label.textContent = text;
+    return label;
+  }
+
+  private _makePlaceholderOption(text: string): HTMLOptionElement {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = text;
+    return opt;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Data loading
+  // ---------------------------------------------------------------------------
 
   private async _loadTemplates() {
     const result = await sendMessage({ type: 'GetTimerTemplates' });
@@ -423,21 +428,45 @@ export class KimaiTemplateManager extends HTMLElement {
     this._renderTemplateList();
   }
 
-  private async _loadProjects() {
-    const result = await sendMessage({ type: 'FetchProjects' });
+  private async _loadCustomers() {
+    const result = await sendMessage({ type: 'FetchCustomers' });
+    if (result.data) {
+      this._customers = result.data;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Cascade change handlers
+  // ---------------------------------------------------------------------------
+
+  private async _onCustomerChange() {
+    const customerId = Number(this._customerSelect.value);
+
+    this._projectSelect.disabled = true;
+    this._clearOptions(this._projectSelect);
+    this._activitySelect.disabled = true;
+    this._clearOptions(this._activitySelect);
+
+    if (!customerId) return;
+
+    const result = await sendMessage({ type: 'FetchProjects', customer: customerId });
     if (result.data) {
       this._projects = result.data;
+      for (const project of result.data) {
+        const opt = document.createElement('option');
+        opt.value = String(project.id);
+        opt.textContent = project.name;
+        this._projectSelect.appendChild(opt);
+      }
+      this._projectSelect.disabled = false;
     }
   }
 
   private async _onProjectChange() {
     const projectId = Number(this._projectSelect.value);
+
     this._activitySelect.disabled = true;
-    // Clear existing options except placeholder
-    while (this._activitySelect.options.length > 1) {
-      this._activitySelect.remove(1);
-    }
-    this._activitySelect.value = '';
+    this._clearOptions(this._activitySelect);
 
     if (!projectId) return;
 
@@ -454,23 +483,34 @@ export class KimaiTemplateManager extends HTMLElement {
     }
   }
 
+  /** Remove all options except the first placeholder. */
+  private _clearOptions(select: HTMLSelectElement) {
+    while (select.options.length > 1) {
+      select.remove(1);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Form lifecycle
+  // ---------------------------------------------------------------------------
+
   private _openCreateForm() {
     this._editingId = null;
     this._nameInput.value = '';
-    this._projectSelect.value = '';
-    // Reset activity select
-    while (this._activitySelect.options.length > 1) {
-      this._activitySelect.remove(1);
-    }
-    this._activitySelect.value = '';
-    this._activitySelect.disabled = true;
     this._descriptionInput.value = '';
     this._tagsInput.value = '';
-    // Update form title
+
+    this._populateCustomerDropdown();
+    this._clearOptions(this._projectSelect);
+    this._projectSelect.value = '';
+    this._projectSelect.disabled = true;
+    this._clearOptions(this._activitySelect);
+    this._activitySelect.value = '';
+    this._activitySelect.disabled = true;
+
     const formTitle = this._formCard.querySelector('.form-title');
     if (formTitle) formTitle.textContent = 'New Template';
-    // Populate project dropdown
-    this._populateProjectDropdown();
+
     this._formCard.style.display = '';
     this._addBtn.disabled = true;
     this._nameInput.focus();
@@ -482,21 +522,41 @@ export class KimaiTemplateManager extends HTMLElement {
     this._descriptionInput.value = template.description ?? '';
     this._tagsInput.value = template.tags ?? '';
 
-    // Update form title
     const formTitle = this._formCard.querySelector('.form-title');
     if (formTitle) formTitle.textContent = 'Edit Template';
 
-    // Populate project dropdown
-    this._populateProjectDropdown(template.projectId);
+    // Populate customer and select
+    this._populateCustomerDropdown(template.customerId);
 
-    // Load activities for the selected project
-    const result = await sendMessage({ type: 'FetchActivities', project: template.projectId });
-    while (this._activitySelect.options.length > 1) {
-      this._activitySelect.remove(1);
+    // Load and populate projects for the saved customer
+    const projectsResult = await sendMessage({
+      type: 'FetchProjects',
+      customer: template.customerId,
+    });
+    this._clearOptions(this._projectSelect);
+    this._projectSelect.disabled = true;
+    if (projectsResult.data) {
+      this._projects = projectsResult.data;
+      for (const project of projectsResult.data) {
+        const opt = document.createElement('option');
+        opt.value = String(project.id);
+        opt.textContent = project.name;
+        this._projectSelect.appendChild(opt);
+      }
+      this._projectSelect.disabled = false;
+      this._projectSelect.value = String(template.projectId);
     }
-    if (result.data) {
-      this._activities = result.data;
-      for (const activity of result.data) {
+
+    // Load and populate activities for the saved project
+    const activitiesResult = await sendMessage({
+      type: 'FetchActivities',
+      project: template.projectId,
+    });
+    this._clearOptions(this._activitySelect);
+    this._activitySelect.disabled = true;
+    if (activitiesResult.data) {
+      this._activities = activitiesResult.data;
+      for (const activity of activitiesResult.data) {
         const opt = document.createElement('option');
         opt.value = String(activity.id);
         opt.textContent = activity.name;
@@ -511,19 +571,16 @@ export class KimaiTemplateManager extends HTMLElement {
     this._nameInput.focus();
   }
 
-  private _populateProjectDropdown(selectedId?: number) {
-    // Clear existing options except placeholder
-    while (this._projectSelect.options.length > 1) {
-      this._projectSelect.remove(1);
-    }
-    for (const project of this._projects) {
+  private _populateCustomerDropdown(selectedId?: number) {
+    this._clearOptions(this._customerSelect);
+    for (const customer of this._customers) {
       const opt = document.createElement('option');
-      opt.value = String(project.id);
-      opt.textContent = project.name;
-      this._projectSelect.appendChild(opt);
+      opt.value = String(customer.id);
+      opt.textContent = customer.name;
+      this._customerSelect.appendChild(opt);
     }
     if (selectedId !== undefined) {
-      this._projectSelect.value = String(selectedId);
+      this._customerSelect.value = String(selectedId);
     }
   }
 
@@ -533,13 +590,22 @@ export class KimaiTemplateManager extends HTMLElement {
     this._addBtn.disabled = false;
   }
 
+  // ---------------------------------------------------------------------------
+  // Save / delete
+  // ---------------------------------------------------------------------------
+
   private async _saveTemplate() {
     const name = this._nameInput.value.trim();
+    const customerId = Number(this._customerSelect.value);
     const projectId = Number(this._projectSelect.value);
     const activityId = Number(this._activitySelect.value);
 
     if (!name) {
       this._showStatus('error', 'Template name is required.');
+      return;
+    }
+    if (!customerId) {
+      this._showStatus('error', 'Please select a customer.');
       return;
     }
     if (!projectId) {
@@ -551,17 +617,20 @@ export class KimaiTemplateManager extends HTMLElement {
       return;
     }
 
+    const customer = this._customers.find((c) => c.id === customerId);
     const project = this._projects.find((p) => p.id === projectId);
     const activity = this._activities.find((a) => a.id === activityId);
 
-    if (!project || !activity) {
-      this._showStatus('error', 'Invalid project or activity selection.');
+    if (!customer || !project || !activity) {
+      this._showStatus('error', 'Invalid selection — please try again.');
       return;
     }
 
     const template: TimerTemplate = {
       id: this._editingId ?? this._generateId(),
       name,
+      customerId,
+      customerName: customer.name,
       projectId,
       projectName: project.name,
       activityId,
@@ -593,7 +662,6 @@ export class KimaiTemplateManager extends HTMLElement {
   }
 
   private _generateId(): string {
-    // Simple UUID v4-like generator (no crypto dependency needed)
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
       const r = (Math.random() * 16) | 0;
       const v = c === 'x' ? r : (r & 0x3) | 0x8;
@@ -601,74 +669,43 @@ export class KimaiTemplateManager extends HTMLElement {
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // Rendering
+  // ---------------------------------------------------------------------------
+
   private _buildTemplateCard(template: TimerTemplate): HTMLDivElement {
     const card = document.createElement('div');
     card.className = 'template-card';
 
-    // Header
-    const header = document.createElement('div');
-    header.className = 'template-header';
-    const nameSpan = document.createElement('span');
-    nameSpan.className = 'template-name';
-    nameSpan.textContent = template.name;
-    header.appendChild(nameSpan);
-    card.appendChild(header);
+    const nameEl = document.createElement('div');
+    nameEl.className = 'template-name';
+    nameEl.textContent = template.name;
+    card.appendChild(nameEl);
 
-    // Details
     const details = document.createElement('div');
     details.className = 'template-details';
 
-    const projectLabel = document.createElement('span');
-    projectLabel.className = 'label';
-    projectLabel.textContent = 'Project';
-    const projectValue = document.createElement('span');
-    projectValue.className = 'value';
-    projectValue.textContent = ` ${template.projectName}`;
+    const addRow = (labelText: string, valueText: string) => {
+      const row = document.createElement('div');
+      const lbl = document.createElement('span');
+      lbl.className = 'label';
+      lbl.textContent = labelText + ' ';
+      const val = document.createElement('span');
+      val.className = 'value';
+      val.textContent = valueText;
+      row.appendChild(lbl);
+      row.appendChild(val);
+      details.appendChild(row);
+    };
 
-    const arrow = document.createTextNode(' \u00A0\u2192\u00A0 ');
-
-    const activityLabel = document.createElement('span');
-    activityLabel.className = 'label';
-    activityLabel.textContent = 'Activity';
-    const activityValue = document.createElement('span');
-    activityValue.className = 'value';
-    activityValue.textContent = ` ${template.activityName}`;
-
-    details.appendChild(projectLabel);
-    details.appendChild(projectValue);
-    details.appendChild(arrow);
-    details.appendChild(activityLabel);
-    details.appendChild(activityValue);
-
-    if (template.description) {
-      const br = document.createElement('br');
-      details.appendChild(br);
-      const descLabel = document.createElement('span');
-      descLabel.className = 'label';
-      descLabel.textContent = 'Description';
-      const descValue = document.createElement('span');
-      descValue.className = 'value';
-      descValue.textContent = ` ${template.description}`;
-      details.appendChild(descLabel);
-      details.appendChild(descValue);
-    }
-
-    if (template.tags) {
-      const br = document.createElement('br');
-      details.appendChild(br);
-      const tagsLabel = document.createElement('span');
-      tagsLabel.className = 'label';
-      tagsLabel.textContent = 'Tags';
-      const tagsValue = document.createElement('span');
-      tagsValue.className = 'value';
-      tagsValue.textContent = ` ${template.tags}`;
-      details.appendChild(tagsLabel);
-      details.appendChild(tagsValue);
-    }
+    addRow('Customer', template.customerName);
+    addRow('Project', template.projectName);
+    addRow('Activity', template.activityName);
+    if (template.description) addRow('Description', template.description);
+    if (template.tags) addRow('Tags', template.tags);
 
     card.appendChild(details);
 
-    // Actions
     const actions = document.createElement('div');
     actions.className = 'template-actions';
 
@@ -693,7 +730,6 @@ export class KimaiTemplateManager extends HTMLElement {
   }
 
   private _renderTemplateList() {
-    // Clear and rebuild
     while (this._templateList.firstChild) {
       this._templateList.removeChild(this._templateList.firstChild);
     }
@@ -711,11 +747,9 @@ export class KimaiTemplateManager extends HTMLElement {
   }
 
   private _showStatus(type: 'success' | 'error', message: string) {
-    this._statusType = type;
     this._statusMessage = message;
     this._statusEl.className = `status-message ${type}`;
     this._statusEl.textContent = message;
-    // Auto-hide after 4 seconds
     setTimeout(() => {
       if (this._statusMessage === message) {
         this._statusEl.className = 'status-message hidden';
