@@ -5,7 +5,7 @@
  */
 
 import { sendMessage } from '~/lib/messages';
-import { activeTimesheet, kimaiBaseUrl, lastUsedTags } from '~/lib/storage';
+import { activeTimesheet, kimaiBaseUrl } from '~/lib/storage';
 
 import type { TimesheetEntry } from '~/lib/api/types';
 import type { TaskSelection } from './kimai-task-picker';
@@ -186,13 +186,8 @@ export class KimaiPopup extends HTMLElement {
     const current = await activeTimesheet.getValue();
     this._activeEntry = current;
 
-    // Load last-used tags to pre-populate the tag input
-    this._tags = await lastUsedTags.getValue();
-
     // Build initial DOM
     this._render();
-    // Pre-populate tag input with last-used tags
-    this._restoreTagInput();
   }
 
   disconnectedCallback(): void {
@@ -248,12 +243,6 @@ export class KimaiPopup extends HTMLElement {
 
   private _openOptions(): void {
     browser.runtime.openOptionsPage();
-  }
-
-  private _restoreTagInput(): void {
-    if (!this._tagInputEl) return;
-    const tagInput = this._tagInputEl as unknown as { value: string[] };
-    tagInput.value = [...this._tags];
   }
 
   private _syncTimerProperties(): void {
