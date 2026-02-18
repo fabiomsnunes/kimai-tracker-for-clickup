@@ -97,7 +97,13 @@ auto-tag:
   stage: tag
   rules:
     - if: $CI_COMMIT_BRANCH == "main" && $CI_COMMIT_TAG == null
-  needs: []
+  needs:
+    - job: lint
+    - job: format-check
+    - job: typecheck
+    - job: test:unit
+    - job: build:chrome
+    - job: build:firefox
   before_script: []
   cache: []
   image: alpine:latest
@@ -115,14 +121,19 @@ auto-tag:
         echo "Tag ${TAG} already exists — skipping."
       else
         echo "Tag ${TAG} does not exist — creating..."
-        RESPONSE=$(curl --silent --fail \
+        RESPONSE=$(curl --silent \
           --request POST \
           --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
           --header "Content-Type: application/json" \
           --data "{\"tag_name\": \"${TAG}\", \"ref\": \"${CI_COMMIT_SHA}\"}" \
           "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/tags")
-        echo "$RESPONSE" | jq '{name: .name, commit: .commit.id}'
-        echo "Tag ${TAG} created successfully."
+        echo "$RESPONSE" | jq .
+        if echo "$RESPONSE" | jq -e '.name' > /dev/null 2>&1; then
+          echo "Tag ${TAG} created successfully."
+        else
+          echo "ERROR: Failed to create tag. Response above."
+          exit 1
+        fi
       fi
 
 # ─── RELEASE STAGE (tags only) ──────────────────────────────────────────────
