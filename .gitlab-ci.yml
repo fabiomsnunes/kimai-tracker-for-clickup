@@ -37,6 +37,7 @@ default:
       - .pnpm-store/
       - node_modules/
   timeout: 10m
+  retry: 2
 
 # ─── LINT STAGE ──────────────────────────────────────────────────────────────
 
@@ -151,8 +152,11 @@ package:
     - apt-get update -qq && apt-get install -y -qq zip > /dev/null
     - VERSION="${CI_COMMIT_TAG#v}"
     - echo "Packaging version ${VERSION}"
-    - cd .output && zip -r ../kimai-bp-chrome-${CI_COMMIT_TAG}.zip chrome-mv3/
-    - cd .output && zip -r ../kimai-bp-firefox-${CI_COMMIT_TAG}.zip firefox-mv3/
+    - |
+      cd .output
+      zip -r ../kimai-bp-chrome-${CI_COMMIT_TAG}.zip chrome-mv3/
+      zip -r ../kimai-bp-firefox-${CI_COMMIT_TAG}.zip firefox-mv3/
+      cd ..
     - ls -lh *.zip
   artifacts:
     paths:
