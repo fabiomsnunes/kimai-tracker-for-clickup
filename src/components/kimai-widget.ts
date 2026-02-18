@@ -134,18 +134,27 @@ export class KimaiWidget extends HTMLElement {
   private _taskPickerEl!: HTMLElement;
   private _textarea!: HTMLTextAreaElement;
 
-  // Bound handler references — set in _buildDOM() so they are always
-  // initialized before use, avoiding class-field evaluation-order issues.
-  private _boundOnTaskSelected: EventListener = () => {};
-  private _boundOnDescriptionInput: EventListener = () => {};
-  private _boundToggleCollapse: () => void = () => {};
+  // Bound handler references — stored so disconnectedCallback can remove them.
+  // Assigned in the constructor (not as class-field initializers) so that
+  // `this` and the prototype chain are guaranteed to be intact at bind time.
+  private _boundOnTaskSelected!: EventListener;
+  private _boundOnDescriptionInput!: EventListener;
+  private _boundToggleCollapse!: () => void;
 
   constructor() {
     super();
-    this.attachShadow({ mode: 'open' });
-  }
 
-  connectedCallback(): void {
+    // Bind handlers here — prototype methods are fully available at this point.
+    this._boundOnTaskSelected = this._onTaskSelected.bind(this) as EventListener;
+    this._boundOnDescriptionInput = this._onDescriptionInput.bind(this) as EventListener;
+    this._boundToggleCollapse = this._toggleCollapse.bind(this);
+
+    this.attachShadow({ mode: 'open' });
+
+    // Build DOM immediately in the constructor. The shadow root is ready and
+    // all methods are available. This avoids relying on connectedCallback,
+    // which can fire on an element that has not yet been fully upgraded in
+    // certain Chromium/WXT lifecycle edge cases. See #7.
     this._buildDOM();
   }
 
@@ -156,11 +165,6 @@ export class KimaiWidget extends HTMLElement {
   }
 
   private _buildDOM(): void {
-    // Re-bind handlers here to ensure the correct `this` context.
-    this._boundOnTaskSelected = this._onTaskSelected.bind(this) as EventListener;
-    this._boundOnDescriptionInput = this._onDescriptionInput.bind(this) as EventListener;
-    this._boundToggleCollapse = this._toggleCollapse.bind(this);
-
     const shadow = this.shadowRoot!;
 
     // Styles
