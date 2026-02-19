@@ -416,12 +416,14 @@ update-manifest:
         --yes 2>&1 || echo "MR may already exist."
     - |
       # Find and merge the MR.
+      # Note: glab mr list prints a header line first ("Showing N ..."),
+      # so grep must run on the full output, not just head -1.
       MR_NUM=$(glab mr list --source-branch "${BRANCH_NAME}" 2>/dev/null \
-        | head -1 | grep -oE '^![0-9]+' | tr -d '!')
+        | grep -oE '^![0-9]+' | head -1 | tr -d '!')
       if [ -z "$MR_NUM" ]; then
         echo "No open MR found — checking if already merged..."
         MERGED_MR=$(glab mr list --source-branch "${BRANCH_NAME}" --merged 2>/dev/null \
-          | head -1 | grep -oE '^![0-9]+' | tr -d '!')
+          | grep -oE '^![0-9]+' | head -1 | tr -d '!')
         if [ -n "$MERGED_MR" ]; then
           echo "MR !${MERGED_MR} was already merged. Done."
           exit 0
