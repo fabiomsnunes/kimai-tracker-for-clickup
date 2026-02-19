@@ -39,8 +39,10 @@ export default defineConfig({
         ...({
           update_url: 'https://gitlab.lakedrops.com/jurgenhaas/kimai-bp/-/raw/main/updates.json',
           // Required by AMO since Nov 2025 for new submissions.
+          // Set to 'none': auth credentials stay in browser.storage and are only
+          // sent to the user's own Kimai instance — never to third parties.
           data_collection_permissions: {
-            required: ['authenticationInfo'],
+            required: ['none'],
           },
         } as Record<string, unknown>),
       },
