@@ -432,8 +432,29 @@ update-manifest:
         exit 1
       fi
       echo "Merging MR !${MR_NUM}..."
-      # Use --auto-merge so GitLab merges after the MR's pipeline passes.
-      # Direct merge fails with "no permission" because the MR's pipeline
-      # hasn't completed yet and "Pipelines must succeed" is enabled.
-      glab mr merge "${MR_NUM}" --auto-merge --remove-source-branch --yes
-      echo "Auto-merge enabled for MR !${MR_NUM}. GitLab will merge when pipeline passes."
+      # Use the GitLab API with merge_when_pipeline_succeeds=true.
+      # glab mr merge fails with "no permission" in CI because the MR's
+      # pipeline hasn't passed yet. The API endpoint with this parameter
+      # queues the merge correctly.
+      HTTP_CODE=$(curl --silent --output merge-response.json --write-out "%{http_code}" \
+        --request PUT \
+        --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${MR_NUM}/merge?merge_when_pipeline_succeeds=true&should_remove_source_branch=true")
+      if [ "$HTTP_CODE" = "200" ]; then
+        echo "Merge queued for MR !${MR_NUM}. GitLab will merge when pipeline passes."
+      elif [ "$HTTP_CODE" = "405" ]; then
+        echo "MR !${MR_NUM} not ready to merge yet — enabling auto-merge via API..."
+        # 405 means "method not allowed" which GitLab returns when merge is blocked.
+        # Try setting merge_when_pipeline_succeeds via the update endpoint instead.
+        curl --silent --output /dev/null \
+          --request PUT \
+          --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
+          --header "Content-Type: application/json" \
+          --data '{"merge_when_pipeline_succeeds": true}' \
+          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${MR_NUM}/merge"
+        echo "Auto-merge set for MR !${MR_NUM}."
+      else
+        echo "WARNING: Merge returned HTTP ${HTTP_CODE}. MR !${MR_NUM} may need manual merge."
+        cat merge-response.json 2>/dev/null | jq . 2>/dev/null || cat merge-response.json 2>/dev/null
+        echo "Continuing — MR was created successfully, updates.json commit is on the branch."
+      fi

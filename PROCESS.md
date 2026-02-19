@@ -1324,3 +1324,35 @@ This is the correct approach because:
   contain a trivial JSON file change)
 - The merge happens asynchronously, typically within 2-3 minutes
 - No polling or waiting loop needed in the CI job
+
+---
+
+## 2026-02-19 — Fix update-manifest: Replace glab merge with curl API
+
+### Problem
+
+Pipeline #1646967 (v0.1.13): `glab mr merge --auto-merge` also failed with
+"You do not have permission to merge this merge request." The `--auto-merge`
+flag apparently doesn't help when the underlying auth/permission check fails.
+
+The `glab` CLI in the CI environment cannot merge MRs, despite having
+`GITLAB_TOKEN` and `GITLAB_HOST` set. The likely cause: `GITLAB_TOKEN` is
+mapped from `GITLAB_ACCESS_TOKEN` (a CI/CD variable), but `glab` may require
+the token to be registered via `glab auth login` for merge operations, not
+just environment variables.
+
+### Fix
+
+Replace `glab mr merge` with a direct `curl` API call:
+
+```
+PUT /api/v4/projects/:id/merge_requests/:mr_iid/merge?merge_when_pipeline_succeeds=true&should_remove_source_branch=true
+```
+
+This uses `PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}` header which works for all
+other API operations in this pipeline. The `merge_when_pipeline_succeeds=true`
+parameter queues the merge for when the MR's pipeline passes.
+
+The job no longer fails if the merge step has issues — it continues with a
+WARNING. The critical work (commit + MR creation) is already done; the merge
+is a convenience that can happen manually if needed.
