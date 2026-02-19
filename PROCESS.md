@@ -1356,3 +1356,47 @@ parameter queues the merge for when the MR's pipeline passes.
 The job no longer fails if the merge step has issues — it continues with a
 WARNING. The critical work (commit + MR creation) is already done; the merge
 is a convenience that can happen manually if needed.
+
+---
+
+## 2026-02-19 — Fix: .xpi Download URL Returns 404 on Release Page
+
+### Problem
+
+The signed `.xpi` download link on the GitLab release page (e.g., v0.1.14)
+returns 404 Not Found. The Chrome zip and Firefox unsigned zip links work.
+
+### Root Cause
+
+The Package Registry web UI URL format:
+
+```
+https://gitlab.lakedrops.com/jurgenhaas/kimai-bp/-/packages/generic/...
+```
+
+requires authentication even on public projects. The GitLab instance redirects
+unauthenticated requests to the sign-in page, which browsers display as 404.
+
+In contrast, the API endpoint:
+
+```
+https://gitlab.lakedrops.com/api/v4/projects/754/packages/generic/...
+```
+
+serves the file publicly without authentication (200 OK, Content-Disposition:
+attachment).
+
+The job artifact URLs (`/-/jobs/artifacts/...`) work because GitLab serves
+artifacts publicly for public projects, but the Package Registry has different
+access controls.
+
+### Fix
+
+Changed both URL constructions (in `gitlab-release` and `update-manifest`)
+from `${CI_PROJECT_URL}/-/packages/...` to
+`${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/...`.
+
+This affects:
+
+1. The release asset link (what users click on the release page)
+2. The `update_link` in `updates.json` (what Firefox fetches for auto-update)
