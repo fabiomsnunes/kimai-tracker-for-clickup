@@ -1,7 +1,12 @@
 {
   "addons": {
     "kimai-bp@lakedrops.com": {
-      "updates": []
+      "updates": [
+        {
+          "version": "0.1.11",
+          "update_link": "https://gitlab.lakedrops.com/jurgenhaas/kimai-bp/-/packages/generic/kimai-bp-firefox/0.1.11/kimai-bp-firefox-v0.1.11.xpi"
+        }
+      ]
     }
   }
 }
