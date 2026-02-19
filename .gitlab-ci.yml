@@ -259,7 +259,10 @@ gitlab-release:
         "${UPLOAD_URL}"
       echo ""
       echo "Uploaded to: ${UPLOAD_URL}"
-    - FIREFOX_XPI_URL="${CI_PROJECT_URL}/-/packages/generic/kimai-bp-firefox/${VERSION}/kimai-bp-firefox-${CI_COMMIT_TAG}.xpi"
+    # Use the API URL for the .xpi download — the web UI package URL
+    # (/-/packages/...) requires authentication even on public projects,
+    # but the API endpoint (/api/v4/projects/:id/packages/...) is public.
+    - FIREFOX_XPI_URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/kimai-bp-firefox/${VERSION}/kimai-bp-firefox-${CI_COMMIT_TAG}.xpi"
     - CHROME_ZIP_URL="${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/kimai-bp-chrome-${CI_COMMIT_TAG}.zip?job=package"
     - FIREFOX_ZIP_URL="${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/kimai-bp-firefox-${CI_COMMIT_TAG}.zip?job=package"
     - |
@@ -359,7 +362,7 @@ update-manifest:
     - VERSION="${CI_COMMIT_TAG#v}"
     - XPI_FILE="kimai-bp-firefox-${CI_COMMIT_TAG}.xpi"
     - BRANCH_NAME="chore/update-manifest-${CI_COMMIT_TAG}"
-    - XPI_URL="${CI_PROJECT_URL}/-/packages/generic/kimai-bp-firefox/${VERSION}/${XPI_FILE}"
+    - XPI_URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/kimai-bp-firefox/${VERSION}/${XPI_FILE}"
     - |
       # Fetch the current updates.json from the main branch.
       echo "Fetching current updates.json..."
