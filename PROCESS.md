@@ -1597,3 +1597,25 @@ few external users.
 3. `.gitlab-ci.yml`: removed `update-manifest` job entirely
 4. `.gitlab-ci.yml`: updated release description to link to AMO
 5. `updates.json`: kept in repo for historical reference (no longer updated by CI)
+
+---
+
+## 2026-02-19 — Fix publish:firefox timeout for listed AMO submissions
+
+### Problem
+
+The v0.1.20 `publish:firefox` job timed out after 10 minutes (the default
+job timeout). `web-ext sign --channel=listed` uploads the extension and then
+polls the AMO API waiting for approval. For listed submissions, this can take
+longer than 10 minutes.
+
+The default `retry: 2` from the pipeline config caused the job to retry, which
+failed with "Version 0.1.20 already exists" since the first attempt had already
+uploaded the version to AMO.
+
+### Changes
+
+1. Set `timeout: 20m` on `publish:firefox` to allow more time for AMO review
+2. Set `retry: 0` to prevent resubmitting the same version on timeout
+3. Added `--timeout 900000` (15 min) to `web-ext sign` for explicit control
+4. Bump version to 0.1.21 for pipeline verification
