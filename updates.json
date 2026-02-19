@@ -13,6 +13,10 @@
         {
           "version": "0.1.13",
           "update_link": "https://gitlab.lakedrops.com/jurgenhaas/kimai-bp/-/packages/generic/kimai-bp-firefox/0.1.13/kimai-bp-firefox-v0.1.13.xpi"
+        },
+        {
+          "version": "0.1.14",
+          "update_link": "https://gitlab.lakedrops.com/jurgenhaas/kimai-bp/-/packages/generic/kimai-bp-firefox/0.1.14/kimai-bp-firefox-v0.1.14.xpi"
         }
       ]
     }
