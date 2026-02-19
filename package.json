@@ -2,7 +2,7 @@
   "name": "kimai-bp",
   "description": "Cross-browser extension for Kimai time-tracking",
   "license": "GPL-3.0-or-later",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "type": "module",
   "scripts": {
     "dev": "wxt --browser chrome & wxt --browser firefox & wait",
