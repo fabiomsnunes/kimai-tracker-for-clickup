@@ -5,6 +5,10 @@
         {
           "version": "0.1.11",
           "update_link": "https://gitlab.lakedrops.com/jurgenhaas/kimai-bp/-/packages/generic/kimai-bp-firefox/0.1.11/kimai-bp-firefox-v0.1.11.xpi"
+        },
+        {
+          "version": "0.1.12",
+          "update_link": "https://gitlab.lakedrops.com/jurgenhaas/kimai-bp/-/packages/generic/kimai-bp-firefox/0.1.12/kimai-bp-firefox-v0.1.12.xpi"
         }
       ]
     }
