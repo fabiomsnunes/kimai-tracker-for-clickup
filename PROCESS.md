@@ -1431,3 +1431,31 @@ extra `success` pipelines that served no purpose).
 1. Commit message now includes `[skip ci]` suffix
 2. Replaced the curl-based merge workaround with `glab mr merge --remove-source-branch --yes`
 3. Removed the HTTP 200/401/405 status handling code
+
+---
+
+## 2026-02-19 — Discovery: Commit message text containing [skip ci] skips ALL pipelines on that SHA
+
+### Problem
+
+MR !25 contained `[skip ci]` as **descriptive text** in the commit message (explaining
+what the CI change does). When GitLab merged the MR, the merge commit included the
+source commit message in its body. GitLab interprets `[skip ci]` anywhere in the commit
+message — even in descriptive text — and skipped:
+
+1. The main branch pipeline (no lint/test/build/auto-tag ran)
+2. The v0.1.16 tag pipeline (auto-tag created the tag from the same SHA, which still
+   carried the `[skip ci]` message)
+
+We manually triggered the main pipeline via `glab ci run`, which created the v0.1.16 tag.
+But the tag pipeline was also skipped because it pointed to the same commit SHA.
+
+### Lesson learned
+
+**Never include `[skip ci]` as text in commit messages**, even when describing CI behavior.
+The directive is matched anywhere in the message body, not just as a standalone token.
+
+### Fix
+
+Bump version to 0.1.17 so that a new commit (without `[skip ci]` in the message)
+triggers a clean pipeline. The v0.1.16 tag/release is effectively dead.
