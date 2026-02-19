@@ -1619,3 +1619,79 @@ uploaded the version to AMO.
 2. Set `retry: 0` to prevent resubmitting the same version on timeout
 3. Added `--timeout 900000` (15 min) to `web-ext sign` for explicit control
 4. Bump version to 0.1.21 for pipeline verification
+
+### Result
+
+v0.1.21 pipeline still failed: `web-ext sign` submitted successfully but AMO
+approval took longer than 15 minutes. The error was:
+
+```
+WebExtError: Approval: timeout exceeded. When approved the signed XPI file can
+be downloaded from https://addons.mozilla.org/en-US/developers/addon/kimai-time-tracker/versions/6155461
+```
+
+The submission itself succeeded — the extension is in AMO's review queue — but
+`web-ext sign` exits non-zero on approval timeout, failing the CI job.
+
+Two deeper problems identified:
+
+1. `publish:firefox` fails even though the AMO submission succeeded
+2. `gitlab-release` is skipped entirely because it depends on `publish:firefox` artifacts
+
+---
+
+## 2026-02-19 — Handle AMO approval timeout gracefully
+
+### Problem
+
+For listed AMO submissions, `web-ext sign --channel=listed` polls the AMO API
+waiting for human approval. This can take minutes to hours. When the poll
+timeout is exceeded, `web-ext sign` exits with error code 1 and message
+"Approval: timeout exceeded", even though the submission itself completed
+successfully. The extension will appear on AMO once approved.
+
+This caused two cascading failures:
+
+1. `publish:firefox` job failed (exit code 1)
+2. `gitlab-release` was skipped because it `needs: publish:firefox` with `artifacts: true`
+
+### Decision
+
+**Treat AMO approval timeout as success**, since the submission itself completed.
+
+For `publish:firefox`:
+
+- Capture `web-ext sign` output and exit code
+- If exit code is 0: AMO approved, rename and export the signed `.xpi` as before
+- If the error message contains "Approval: timeout exceeded": treat as success,
+  log a clear message, but produce no `.xpi` artifact (it's not available yet)
+- Any other error: fail the job as before
+
+For `gitlab-release`:
+
+- Use `optional: true` on the `publish:firefox` dependency so the release job
+  runs even when no `.xpi` artifact exists
+- Check at runtime whether the `.xpi` file is present
+- If present: upload to Package Registry, include in release asset links
+- If absent: create release without `.xpi` link; users install from AMO directly
+- The 409 (release exists) handler now also updates the description and uses
+  the dynamic `ASSETS` array to replace links correctly
+
+### Alternatives considered
+
+1. **Increase timeout to 60+ minutes**: Wastes CI runner time; AMO review can
+   take hours, no guarantee it finishes within any reasonable CI timeout.
+2. **Use `|| true` on `web-ext sign`**: Swallows all errors including real
+   failures (auth errors, validation failures). Unacceptable.
+3. **Separate AMO submission from signing**: The AMO API doesn't have a
+   fire-and-forget submission endpoint that doesn't wait for approval.
+   `web-ext sign` is the standard tool.
+
+### Changes
+
+1. `.gitlab-ci.yml` `publish:firefox`: wrapped `web-ext sign` in error-handling
+   shell script that checks for "Approval: timeout exceeded" in output
+2. `.gitlab-ci.yml` `gitlab-release`: changed `needs` to use `optional: true`
+   for `publish:firefox`; added conditional logic for `.xpi` upload and asset
+   links; improved 409 handler to update description and use dynamic asset array
+3. `package.json`: bump version to 0.1.22 for pipeline verification
