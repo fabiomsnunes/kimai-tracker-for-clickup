@@ -197,6 +197,11 @@ publish:chrome:
 # Submits the Firefox extension to AMO as a listed add-on.
 # AMO signs the .xpi and makes it publicly available on addons.mozilla.org.
 # The signed .xpi is also used by the gitlab-release job for direct download.
+#
+# Listed submissions go through AMO review which can take minutes to hours.
+# web-ext sign polls the AMO API with a default 15-minute timeout.
+# We set the job timeout to 20 minutes and disable retries to avoid
+# resubmitting the same version (which fails with "already exists").
 publish:firefox:
   stage: publish
   rules:
@@ -204,17 +209,21 @@ publish:firefox:
   needs:
     - job: build:firefox
       artifacts: true
+  timeout: 20m
+  retry: 0
   script:
     - VERSION="${CI_COMMIT_TAG#v}"
     - echo "Submitting Firefox extension v${VERSION} to AMO (listed)..."
     # web-ext sign --channel=listed submits to AMO for public listing.
     # The signed .xpi is written to web-ext-artifacts/.
+    # --timeout controls how long web-ext waits for AMO approval (in ms).
     - npx web-ext sign
       --source-dir .output/firefox-mv3/
       --artifacts-dir web-ext-artifacts/
       --api-key ${AMO_API_KEY}
       --api-secret ${AMO_API_SECRET}
       --channel listed
+      --timeout 900000
     # Rename the signed .xpi to a predictable filename for downstream jobs.
     - mv web-ext-artifacts/*.xpi kimai-bp-firefox-${CI_COMMIT_TAG}.xpi
     - ls -lh kimai-bp-firefox-${CI_COMMIT_TAG}.xpi
