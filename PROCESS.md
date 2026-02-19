@@ -1459,3 +1459,37 @@ The directive is matched anywhere in the message body, not just as a standalone 
 
 Bump version to 0.1.17 so that a new commit (without `[skip ci]` in the message)
 triggers a clean pipeline. The v0.1.16 tag/release is effectively dead.
+
+---
+
+## 2026-02-19 — Fix update-manifest: glab mr merge still fails in CI
+
+### Problem
+
+The v0.1.17 tag pipeline ran successfully up to the `update-manifest` job. The
+`[skip ci]` in the commit message correctly prevented a pipeline on the
+`chore/update-manifest-v0.1.17` branch. However, `glab mr merge` still failed
+with "You do not have permission to merge this merge request."
+
+This confirms that the permission issue is NOT related to "Pipelines must succeed"
+(there's no pipeline to block). It's a token/auth problem: the CI job token
+(`GITLAB_ACCESS_TOKEN` mapped to `GITLAB_TOKEN`) does not have merge permission
+when used via `glab mr merge` in CI.
+
+The same `glab mr merge` command works locally (using personal auth via `glab auth`),
+confirming the CI token is the issue.
+
+### Decision
+
+**Revert to curl API for merge, but simplified.** Since `[skip ci]` eliminates
+the pipeline blocker, we can use a direct `PUT /merge` without
+`merge_when_pipeline_succeeds`. This should return HTTP 200 immediately.
+
+Previously the curl approach returned HTTP 401, but that was because the merge was
+blocked by the pending pipeline. With no pipeline, the direct merge should succeed.
+
+### Changes
+
+1. Replace `glab mr merge` with `curl --request PUT .../merge?should_remove_source_branch=true`
+2. Fail the job on non-200 responses (no more "WARNING: continuing" workaround)
+3. Bump version to 0.1.18 for pipeline verification

@@ -435,7 +435,18 @@ update-manifest:
         exit 1
       fi
       echo "Merging MR !${MR_NUM}..."
-      # The commit uses [skip ci] so no pipeline runs on the MR branch.
-      # Without a pipeline, "Pipelines must succeed" doesn't block the merge.
-      glab mr merge "${MR_NUM}" --remove-source-branch --yes
-      echo "updates.json is now on main."
+      # glab mr merge fails in CI ("no permission") because the CI token
+      # doesn't map correctly for merge operations. Use the curl API instead.
+      # The commit uses [skip ci] so no pipeline runs on the MR branch,
+      # meaning "Pipelines must succeed" doesn't block the merge.
+      HTTP_CODE=$(curl --silent --output merge-response.json --write-out "%{http_code}" \
+        --request PUT \
+        --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${MR_NUM}/merge?should_remove_source_branch=true")
+      if [ "$HTTP_CODE" = "200" ]; then
+        echo "MR !${MR_NUM} merged. updates.json is now on main."
+      else
+        echo "ERROR: Merge returned HTTP ${HTTP_CODE}."
+        cat merge-response.json 2>/dev/null | jq . 2>/dev/null || cat merge-response.json 2>/dev/null
+        exit 1
+      fi
