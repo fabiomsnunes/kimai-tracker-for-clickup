@@ -1039,3 +1039,25 @@ The `update-manifest` job now:
 
 This adds a small MR to the project history per release, but keeps the
 branch protection intact and provides an audit trail.
+
+---
+
+## 2026-02-19 — Fix update-manifest: Idempotent Retries
+
+### Problem
+
+The `update-manifest` job has `retry: 2` from the default config. On pipeline
+#1646904, the first attempt created branch `chore/update-manifest-v0.1.5` and
+MR !8 but failed at the merge step. The automatic retry re-created the branch
+(handled), re-committed (handled), but then failed creating the MR because
+`"Another open merge request already exists for this source branch: !8"`.
+
+### Fix
+
+Made all steps fully idempotent:
+
+- **Branch creation**: already handled HTTP 400 (exists) — no change needed.
+- **MR creation**: if creation fails, search for an existing open MR for the
+  same source branch and use it. Also check for already-merged MRs (previous
+  retry fully succeeded) and exit cleanly.
+- **MR merge**: check MR state before merging — if already merged, exit cleanly.
