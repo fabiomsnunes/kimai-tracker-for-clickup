@@ -1244,3 +1244,44 @@ Added `GITLAB_HOST: ${CI_SERVER_HOST}` to the `update-manifest` job
 variables. `CI_SERVER_HOST` is a GitLab CI predefined variable that
 contains the hostname (e.g., `gitlab.lakedrops.com`). The `glab` CLI
 reads `GITLAB_HOST` to register a known GitLab instance.
+
+---
+
+## 2026-02-19 — Fix update-manifest: MR Number Parsing
+
+### Problem
+
+Pipeline #1646948 (v0.1.11): `glab mr create` succeeded (MR !16 created),
+but the subsequent `glab mr list | head -1 | grep` failed to extract the
+MR number.
+
+### Root Cause
+
+`glab mr list` output format:
+
+```
+Showing 1 open merge request in jurgenhaas/kimai-bp that match your search. (Page 1)
+
+!16    jurgenhaas/kimai-bp!16    chore: update updates.json for v0.1.11    (main) <- ...
+```
+
+The `head -1` captures the header line ("Showing 1 open merge request..."),
+not the MR line. The `grep -oE '^![0-9]+'` then fails to match, leaving
+`MR_NUM` empty. The job falls through to the "No MR found" exit 1 path.
+
+### Fix
+
+Swap `head -1 | grep` to `grep | head -1` — let grep filter the full output
+for lines starting with `!`, then take the first match. This correctly
+skips the header line.
+
+### Milestone
+
+With this fix plus the v0.1.11 result (MR !16 was created and merged
+manually), the full pipeline has been validated:
+
+1. `publish:firefox` — AMO unlisted signing works
+2. `gitlab-release` — .xpi upload to Package Registry + release creation works
+3. `update-manifest` — fetch, append, branch, commit, MR create all work
+
+The only remaining piece is the auto-merge of the MR within the job.
