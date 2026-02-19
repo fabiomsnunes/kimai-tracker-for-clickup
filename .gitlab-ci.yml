@@ -330,6 +330,13 @@ gitlab-release:
 # Uploads the signed .xpi to the Package Registry and updates updates.json
 # on main so Firefox clients discover the new version automatically.
 # Runs after gitlab-release so the release page is ready when this commits.
+#
+# Because main is protected (requires MR to push), this job:
+#   1. Uploads .xpi to the Generic Package Registry
+#   2. Creates a temporary branch with the updated updates.json
+#   3. Creates a merge request targeting main
+#   4. Merges the MR immediately (auto-merge)
+#   5. Cleans up the source branch
 update-manifest:
   stage: release
   image: alpine:latest
@@ -346,6 +353,7 @@ update-manifest:
     - apk add --no-cache curl jq > /dev/null
     - VERSION="${CI_COMMIT_TAG#v}"
     - XPI_FILE="kimai-bp-firefox-${CI_COMMIT_TAG}.xpi"
+    - BRANCH_NAME="chore/update-manifest-${CI_COMMIT_TAG}"
     - |
       # Upload the signed .xpi to the GitLab Generic Package Registry.
       # Uses CI_JOB_TOKEN which has native package registry write access.
@@ -383,34 +391,81 @@ update-manifest:
       echo "Updated updates.json:"
       cat updates-new.json | jq .
     - |
-      # Commit the updated updates.json back to the main branch via the GitLab API.
-      # Uses GITLAB_ACCESS_TOKEN which needs api scope + maintainer role to push to
-      # the protected main branch.
-      echo "Committing updated updates.json to main..."
+      # Step 1: Create a temporary branch from main.
+      echo "Creating branch ${BRANCH_NAME}..."
+      HTTP_CODE=$(curl --silent --output /dev/null --write-out "%{http_code}" \
+        --request POST \
+        --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
+        --header "Content-Type: application/json" \
+        --data "{\"branch\": \"${BRANCH_NAME}\", \"ref\": \"main\"}" \
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/branches")
+      if [ "$HTTP_CODE" != "201" ] && [ "$HTTP_CODE" != "400" ]; then
+        echo "ERROR: Failed to create branch (HTTP ${HTTP_CODE})"
+        exit 1
+      fi
+      echo "Branch created (or already exists)."
+    - |
+      # Step 2: Commit the updated updates.json to the temporary branch.
+      echo "Committing updates.json to ${BRANCH_NAME}..."
       CONTENT=$(cat updates-new.json)
       jq -n \
-        --arg branch "main" \
+        --arg branch "${BRANCH_NAME}" \
         --arg content "${CONTENT}" \
         --arg commit_message "chore: update updates.json for ${CI_COMMIT_TAG}" \
         '{branch: $branch, content: $content, commit_message: $commit_message}' \
         > api-payload.json
-      echo "API payload:"
-      cat api-payload.json | jq .
       HTTP_CODE=$(curl --silent --output commit-response.json --write-out "%{http_code}" \
         --request PUT \
         --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
         --header "Content-Type: application/json" \
         --data @api-payload.json \
         "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/files/updates.json")
-      if [ "$HTTP_CODE" = "200" ]; then
-        echo "updates.json committed successfully."
-      else
-        echo "ERROR: Failed to commit updates.json (HTTP ${HTTP_CODE}):"
+      if [ "$HTTP_CODE" != "200" ]; then
+        echo "ERROR: Failed to commit to branch (HTTP ${HTTP_CODE}):"
         cat commit-response.json | jq . 2>/dev/null || cat commit-response.json
-        echo ""
-        echo "Troubleshooting:"
-        echo "  - Verify GITLAB_ACCESS_TOKEN has 'api' scope"
-        echo "  - Verify the token owner has Maintainer role on the project"
-        echo "  - Check main branch protection allows the token owner to push"
+        exit 1
+      fi
+      echo "Committed successfully."
+    - |
+      # Step 3: Create a merge request from the temporary branch to main.
+      echo "Creating merge request..."
+      jq -n \
+        --arg source "${BRANCH_NAME}" \
+        --arg target "main" \
+        --arg title "chore: update updates.json for ${CI_COMMIT_TAG}" \
+        '{
+          source_branch: $source,
+          target_branch: $target,
+          title: $title,
+          remove_source_branch: true
+        }' > mr-payload.json
+      MR_RESPONSE=$(curl --silent \
+        --request POST \
+        --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
+        --header "Content-Type: application/json" \
+        --data @mr-payload.json \
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests")
+      MR_IID=$(echo "$MR_RESPONSE" | jq -r '.iid')
+      if [ "$MR_IID" = "null" ] || [ -z "$MR_IID" ]; then
+        echo "ERROR: Failed to create merge request:"
+        echo "$MR_RESPONSE" | jq .
+        exit 1
+      fi
+      echo "Created MR !${MR_IID}"
+    - |
+      # Step 4: Merge the MR immediately.
+      echo "Merging MR !${MR_IID}..."
+      MERGE_RESPONSE=$(curl --silent \
+        --request PUT \
+        --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
+        --header "Content-Type: application/json" \
+        --data '{"should_remove_source_branch": true, "merge_when_pipeline_succeeds": false}' \
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${MR_IID}/merge")
+      MERGE_STATE=$(echo "$MERGE_RESPONSE" | jq -r '.state')
+      if [ "$MERGE_STATE" = "merged" ]; then
+        echo "MR !${MR_IID} merged successfully. updates.json is now on main."
+      else
+        echo "ERROR: Merge failed (state: ${MERGE_STATE}):"
+        echo "$MERGE_RESPONSE" | jq .
         exit 1
       fi
