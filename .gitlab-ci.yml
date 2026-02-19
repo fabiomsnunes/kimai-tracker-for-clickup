@@ -228,9 +228,10 @@ publish:firefox:
 # Creates GitLab release, uploads .xpi to Package Registry, updates updates.json.
 # Runs after the publish stage so the signed .xpi is available.
 
-# gitlab-release uses the GitLab API directly instead of the release: keyword
-# to avoid shell interpretation of backticks in the description and to handle
-# idempotent re-runs (existing releases) gracefully.
+# gitlab-release:
+#   1. Uploads signed .xpi to the Package Registry (so the URL is live)
+#   2. Creates the GitLab release with asset links
+# Uses curl + GITLAB_ACCESS_TOKEN for API calls and CI_JOB_TOKEN for packages.
 gitlab-release:
   stage: release
   image: alpine:latest
@@ -240,19 +241,28 @@ gitlab-release:
     - job: package
       artifacts: true
     - job: publish:firefox
-      artifacts: false
+      artifacts: true
   before_script: []
   cache: []
   script:
     - apk add --no-cache curl jq > /dev/null
     - VERSION="${CI_COMMIT_TAG#v}"
+    - XPI_FILE="kimai-bp-firefox-${CI_COMMIT_TAG}.xpi"
+    - |
+      # Upload the signed .xpi to the Package Registry BEFORE creating the release,
+      # so the download link is valid from the moment the release is published.
+      echo "Uploading ${XPI_FILE} to Generic Package Registry..."
+      UPLOAD_URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/kimai-bp-firefox/${VERSION}/${XPI_FILE}"
+      curl --fail --silent --show-error \
+        --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+        --upload-file "${XPI_FILE}" \
+        "${UPLOAD_URL}"
+      echo ""
+      echo "Uploaded to: ${UPLOAD_URL}"
     - FIREFOX_XPI_URL="${CI_PROJECT_URL}/-/packages/generic/kimai-bp-firefox/${VERSION}/kimai-bp-firefox-${CI_COMMIT_TAG}.xpi"
     - CHROME_ZIP_URL="${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/kimai-bp-chrome-${CI_COMMIT_TAG}.zip?job=package"
     - FIREFOX_ZIP_URL="${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/kimai-bp-firefox-${CI_COMMIT_TAG}.zip?job=package"
     - |
-      # Build release description. Kept as a shell variable to avoid backtick
-      # issues that occur when using the release: keyword (glab interprets them
-      # as shell command substitution).
       DESCRIPTION="Release ${CI_COMMIT_TAG} of the Kimai Time Tracker browser extension.
 
       ## Firefox Installation (recommended)
@@ -268,7 +278,6 @@ gitlab-release:
       Load the Chrome zip as an unpacked extension via chrome://extensions
       (enable Developer mode first)."
     - |
-      # Build the JSON payload for creating the release via the API.
       jq -n \
         --arg tag "${CI_COMMIT_TAG}" \
         --arg name "Kimai Time Tracker ${CI_COMMIT_TAG}" \
@@ -300,7 +309,6 @@ gitlab-release:
         echo "Release created successfully."
       elif [ "$HTTP_CODE" = "409" ]; then
         echo "Release already exists — updating asset links."
-        # Delete existing asset links and re-create them.
         RELEASE_LINKS=$(curl --silent \
           --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
           "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases/${CI_COMMIT_TAG}/assets/links")
@@ -309,7 +317,6 @@ gitlab-release:
             --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
             "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases/${CI_COMMIT_TAG}/assets/links/${LINK_ID}"
         done
-        # Re-add asset links.
         for LINK in '{"name":"Firefox extension (signed .xpi)","url":"'"${FIREFOX_XPI_URL}"'","link_type":"package"}' \
                      '{"name":"Chrome extension (zip)","url":"'"${CHROME_ZIP_URL}"'","link_type":"package"}' \
                      '{"name":"Firefox extension (unsigned zip)","url":"'"${FIREFOX_ZIP_URL}"'","link_type":"other"}'; do
@@ -327,17 +334,10 @@ gitlab-release:
         exit 1
       fi
 
-# Uploads the signed .xpi to the Package Registry and updates updates.json
-# on main so Firefox clients discover the new version automatically.
-# Runs after gitlab-release so the release page is ready when this commits.
-#
-# Because main is protected (requires MR to push), this job:
-#   1. Uploads .xpi to the Generic Package Registry (curl + CI_JOB_TOKEN)
-#   2. Creates a temporary branch with the updated updates.json
-#   3. Creates + merges an MR targeting main (glab CLI)
-#
-# Uses glab CLI for git/MR operations — it handles auth, idempotency,
-# and merge correctly with a single tool.
+# Updates updates.json on main so Firefox clients discover new versions.
+# Because main is protected (requires MR), this job:
+#   1. Creates a temporary branch with the updated updates.json (curl API)
+#   2. Creates + merges an MR targeting main (glab CLI)
 update-manifest:
   stage: release
   image: registry.gitlab.com/gitlab-org/cli:latest
@@ -345,11 +345,10 @@ update-manifest:
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/
   needs:
     - job: publish:firefox
-      artifacts: true
+      artifacts: false
     - job: gitlab-release
       artifacts: false
   variables:
-    # glab reads GITLAB_TOKEN for authentication automatically.
     GITLAB_TOKEN: ${GITLAB_ACCESS_TOKEN}
   before_script: []
   cache: []
@@ -359,60 +358,52 @@ update-manifest:
     - VERSION="${CI_COMMIT_TAG#v}"
     - XPI_FILE="kimai-bp-firefox-${CI_COMMIT_TAG}.xpi"
     - BRANCH_NAME="chore/update-manifest-${CI_COMMIT_TAG}"
-    - |
-      # Upload the signed .xpi to the GitLab Generic Package Registry.
-      # Uses CI_JOB_TOKEN which has native package registry write access.
-      echo "Uploading ${XPI_FILE} to Generic Package Registry..."
-      UPLOAD_URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/kimai-bp-firefox/${VERSION}/${XPI_FILE}"
-      curl --fail --silent --show-error \
-        --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
-        --upload-file "${XPI_FILE}" \
-        "${UPLOAD_URL}"
-      echo ""
-      echo "Uploaded to: ${UPLOAD_URL}"
-    - |
-      # Build the download URL for the .xpi in the package registry.
-      XPI_URL="${CI_PROJECT_URL}/-/packages/generic/kimai-bp-firefox/${VERSION}/${XPI_FILE}"
-      echo "Download URL: ${XPI_URL}"
+    - XPI_URL="${CI_PROJECT_URL}/-/packages/generic/kimai-bp-firefox/${VERSION}/${XPI_FILE}"
     - |
       # Fetch the current updates.json from the main branch.
       echo "Fetching current updates.json..."
-      glab api "projects/${CI_PROJECT_ID}/repository/files/updates.json/raw?ref=main" > updates-current.json
+      curl --fail --silent --show-error \
+        --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/files/updates.json/raw?ref=main" \
+        > updates-current.json
       echo "Current updates.json:"
       cat updates-current.json | jq .
     - |
-      # Append the new version entry to the updates array.
+      # Append the new version entry.
       echo "Adding version ${VERSION}..."
-      NEW_ENTRY=$(jq -n \
-        --arg version "${VERSION}" \
-        --arg update_link "${XPI_URL}" \
-        '{version: $version, update_link: $update_link}')
-      jq --argjson entry "${NEW_ENTRY}" \
-        '.addons["kimai-bp@lakedrops.com"].updates += [$entry]' \
+      jq --arg version "${VERSION}" --arg url "${XPI_URL}" \
+        '.addons["kimai-bp@lakedrops.com"].updates += [{version: $version, update_link: $url}]' \
         updates-current.json > updates-new.json
       echo "Updated updates.json:"
       cat updates-new.json | jq .
     - |
-      # Create a temporary branch from main via the API.
+      # Create a temporary branch from main.
       echo "Creating branch ${BRANCH_NAME}..."
-      glab api --method POST "projects/${CI_PROJECT_ID}/repository/branches" \
-        --field "branch=${BRANCH_NAME}" --field "ref=main" > /dev/null 2>&1 || true
+      curl --silent --output /dev/null \
+        --request POST \
+        --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
+        --header "Content-Type: application/json" \
+        --data "{\"branch\": \"${BRANCH_NAME}\", \"ref\": \"main\"}" \
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/branches" || true
       echo "Branch ready."
     - |
-      # Commit the updated updates.json to the temporary branch.
+      # Commit updates.json to the temporary branch.
       echo "Committing updates.json to ${BRANCH_NAME}..."
-      CONTENT=$(cat updates-new.json)
       jq -n \
         --arg branch "${BRANCH_NAME}" \
-        --arg content "${CONTENT}" \
-        --arg commit_message "chore: update updates.json for ${CI_COMMIT_TAG}" \
-        '{branch: $branch, content: $content, commit_message: $commit_message}' \
+        --arg content "$(cat updates-new.json)" \
+        --arg msg "chore: update updates.json for ${CI_COMMIT_TAG}" \
+        '{branch: $branch, content: $content, commit_message: $msg}' \
         > api-payload.json
-      glab api --method PUT "projects/${CI_PROJECT_ID}/repository/files/updates.json" \
-        --input api-payload.json > /dev/null
-      echo "Committed successfully."
+      curl --fail --silent --show-error \
+        --request PUT \
+        --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
+        --header "Content-Type: application/json" \
+        --data @api-payload.json \
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/files/updates.json" > /dev/null
+      echo "Committed."
     - |
-      # Create MR and merge it. If an MR already exists, find and merge it.
+      # Create MR via glab (handles auth for MR operations correctly).
       echo "Creating merge request..."
       glab mr create \
         --source-branch "${BRANCH_NAME}" \
@@ -420,11 +411,9 @@ update-manifest:
         --title "chore: update updates.json for ${CI_COMMIT_TAG}" \
         --remove-source-branch \
         --no-editor \
-        --yes 2>&1 || {
-        echo "MR creation returned non-zero — MR may already exist."
-      }
+        --yes 2>&1 || echo "MR may already exist."
     - |
-      # Find the open MR for this branch and merge it.
+      # Find and merge the MR.
       MR_NUM=$(glab mr list --source-branch "${BRANCH_NAME}" 2>/dev/null \
         | head -1 | grep -oE '^![0-9]+' | tr -d '!')
       if [ -z "$MR_NUM" ]; then
@@ -432,10 +421,10 @@ update-manifest:
         MERGED_MR=$(glab mr list --source-branch "${BRANCH_NAME}" --merged 2>/dev/null \
           | head -1 | grep -oE '^![0-9]+' | tr -d '!')
         if [ -n "$MERGED_MR" ]; then
-          echo "MR !${MERGED_MR} was already merged. Nothing to do."
+          echo "MR !${MERGED_MR} was already merged. Done."
           exit 0
         fi
-        echo "ERROR: No open or merged MR found for branch ${BRANCH_NAME}"
+        echo "ERROR: No MR found for branch ${BRANCH_NAME}"
         exit 1
       fi
       echo "Merging MR !${MR_NUM}..."

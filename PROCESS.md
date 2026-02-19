@@ -1091,3 +1091,80 @@ for all git and MR operations:
   messages, and edge cases natively
 - **Package upload**: still uses `curl` + `CI_JOB_TOKEN` (glab has no package
   registry command)
+
+---
+
+## 2026-02-19 — Fix update-manifest: Hybrid curl+glab Approach
+
+### Problems
+
+Two distinct failures in the v0.1.7 and v0.1.8 tag pipelines:
+
+1. **v0.1.7 (`curl: not found`)**: The `update-manifest` job ran the old code
+   that used `curl` for Package Registry upload but the `glab` image doesn't
+   include `curl`. MR !12 added `apk add curl jq` but only applied to v0.1.8.
+
+2. **v0.1.8 (`glab: 401 Unauthorized`)**: The rewrite to use `glab api` for
+   fetching `updates.json` from the repository files API fails with 401.
+   `GITLAB_TOKEN` is set from `GITLAB_ACCESS_TOKEN` in the job `variables:`
+   block, but `glab api` doesn't authenticate correctly with this setup for
+   read operations on the repository files API.
+
+Additionally, the `.xpi` upload was in `update-manifest`, but `gitlab-release`
+created release asset links pointing to the Package Registry URL. If
+`update-manifest` failed (as it did), the release links would point to
+non-existent files. The upload needs to happen BEFORE the release is created.
+
+### Root Cause Analysis
+
+The `glab api` authentication failure is likely caused by `GITLAB_TOKEN` being
+set as a CI/CD job-level variable rather than an environment variable the glab
+binary reads during initialization. The `glab mr create` and `glab mr merge`
+commands work because they use a different authentication path. Raw API calls
+via `glab api` apparently don't pick up the token from the same source.
+
+### Decisions
+
+#### Decision 1: Move .xpi Upload to gitlab-release
+
+**Chosen: Upload the signed `.xpi` to the Package Registry inside `gitlab-release`,
+BEFORE creating the release.**
+
+This ensures:
+
+- The download URL is live from the moment the release is published
+- The `update-manifest` job doesn't need access to the `.xpi` file at all
+- `gitlab-release` already uses `alpine:latest` + `curl` + `jq`, so no new deps
+
+The `gitlab-release` job now takes `publish:firefox` artifacts (`artifacts: true`)
+instead of `artifacts: false`.
+
+#### Decision 2: Use curl for All API Calls in update-manifest
+
+**Chosen: Replace `glab api` calls with `curl` + `PRIVATE-TOKEN` header.**
+
+`glab` CLI is only used for MR operations (`mr create`, `mr merge`, `mr list`)
+where it handles auth correctly. All other API calls (fetch file, create branch,
+commit file) use `curl` with explicit `PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}`.
+
+This avoids the `GITLAB_TOKEN` variable mapping issue entirely while keeping
+the benefits of `glab` for MR operations (which was the original reason for
+using the `glab` image).
+
+### Changes
+
+| File             | Changes                                                                   |
+| ---------------- | ------------------------------------------------------------------------- |
+| `.gitlab-ci.yml` | Move .xpi upload to `gitlab-release`; rewrite `update-manifest` API calls |
+| `package.json`   | Bump version to 0.1.9                                                     |
+
+### Expected Outcome
+
+The v0.1.9 tag pipeline should:
+
+1. `publish:firefox` — sign the `.xpi` (as before, this works)
+2. `gitlab-release` — upload `.xpi` to Package Registry, then create release
+3. `update-manifest` — fetch `updates.json`, append v0.1.9, commit via MR
+
+After this, `updates.json` on main should contain the first version entry,
+and Firefox auto-updates will work.
