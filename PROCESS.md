@@ -1212,3 +1212,35 @@ never to third parties or the extension developer.
 The `data_collection_permissions` field itself is mandatory for AMO submissions
 since November 2025, so it cannot be removed entirely. Setting it to `none`
 accurately declares the extension's data handling.
+
+---
+
+## 2026-02-19 — Fix update-manifest: glab Host Not Recognized
+
+### Problem
+
+Pipeline #1646941 (v0.1.10): `glab mr create` failed with:
+
+```
+None of the git remotes configured for this repository point to a known
+GitLab host. Please use `glab auth login` to authenticate and configure
+a new host for glab. Configured remotes: gitlab.lakedrops.com.
+```
+
+The `glab` CLI in the Docker image has no configuration file. It reads
+`GITLAB_TOKEN` for authentication but doesn't know that `gitlab.lakedrops.com`
+is a GitLab instance. It needs `GITLAB_HOST` to map the git remote to a
+known GitLab host.
+
+### Root Cause
+
+Previous `update-manifest` iterations that used `glab` likely didn't reach
+the `glab mr create` step (they failed earlier on `glab api` or `curl`
+issues), so this host-recognition problem was masked.
+
+### Fix
+
+Added `GITLAB_HOST: ${CI_SERVER_HOST}` to the `update-manifest` job
+variables. `CI_SERVER_HOST` is a GitLab CI predefined variable that
+contains the hostname (e.g., `gitlab.lakedrops.com`). The `glab` CLI
+reads `GITLAB_HOST` to register a known GitLab instance.

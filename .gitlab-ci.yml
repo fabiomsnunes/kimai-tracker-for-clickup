@@ -350,6 +350,7 @@ update-manifest:
       artifacts: false
   variables:
     GITLAB_TOKEN: ${GITLAB_ACCESS_TOKEN}
+    GITLAB_HOST: ${CI_SERVER_HOST}
   before_script: []
   cache: []
   retry: 0
