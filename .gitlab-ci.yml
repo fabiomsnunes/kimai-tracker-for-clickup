@@ -427,7 +427,8 @@ update-manifest:
       fi
       echo "Committed successfully."
     - |
-      # Step 3: Create a merge request from the temporary branch to main.
+      # Step 3: Create a merge request, or find an existing one for this branch.
+      # The job has retry:2 in the default config, so this must be idempotent.
       echo "Creating merge request..."
       jq -n \
         --arg source "${BRANCH_NAME}" \
@@ -445,15 +446,43 @@ update-manifest:
         --header "Content-Type: application/json" \
         --data @mr-payload.json \
         "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests")
-      MR_IID=$(echo "$MR_RESPONSE" | jq -r '.iid')
-      if [ "$MR_IID" = "null" ] || [ -z "$MR_IID" ]; then
-        echo "ERROR: Failed to create merge request:"
-        echo "$MR_RESPONSE" | jq .
-        exit 1
+      MR_IID=$(echo "$MR_RESPONSE" | jq -r '.iid // empty')
+      if [ -z "$MR_IID" ]; then
+        # MR creation failed — check if one already exists for this source branch.
+        echo "MR creation returned: $(echo "$MR_RESPONSE" | jq -c '.message')"
+        echo "Looking for existing MR from ${BRANCH_NAME}..."
+        EXISTING=$(curl --silent \
+          --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
+          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests?source_branch=${BRANCH_NAME}&state=opened")
+        MR_IID=$(echo "$EXISTING" | jq -r '.[0].iid // empty')
+        if [ -z "$MR_IID" ]; then
+          # Also check for already-merged MRs (previous retry fully succeeded).
+          MERGED=$(curl --silent \
+            --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
+            "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests?source_branch=${BRANCH_NAME}&state=merged")
+          MERGED_IID=$(echo "$MERGED" | jq -r '.[0].iid // empty')
+          if [ -n "$MERGED_IID" ]; then
+            echo "MR !${MERGED_IID} was already merged. Nothing to do."
+            exit 0
+          fi
+          echo "ERROR: No existing MR found and creation failed:"
+          echo "$MR_RESPONSE" | jq .
+          exit 1
+        fi
+        echo "Found existing MR !${MR_IID}"
+      else
+        echo "Created MR !${MR_IID}"
       fi
-      echo "Created MR !${MR_IID}"
     - |
       # Step 4: Merge the MR immediately.
+      # First check if it's already merged (idempotent retry).
+      MR_STATE=$(curl --silent \
+        --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${MR_IID}" | jq -r '.state')
+      if [ "$MR_STATE" = "merged" ]; then
+        echo "MR !${MR_IID} is already merged. Nothing to do."
+        exit 0
+      fi
       echo "Merging MR !${MR_IID}..."
       MERGE_RESPONSE=$(curl --silent \
         --request PUT \
