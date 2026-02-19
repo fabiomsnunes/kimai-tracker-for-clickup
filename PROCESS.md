@@ -900,15 +900,19 @@ These URLs don't expire and work without authentication on public projects.
 
 The previous pipeline had `publish:firefox` with `when: never`. The new pipeline:
 
-1. **`publish:firefox`** (publish stage) — Signs the extension via AMO unlisted,
+1. **`package`** (package stage) — Creates distributable `.zip` files.
+2. **`publish:firefox`** (publish stage) — Signs the extension via AMO unlisted,
    produces a signed `.xpi` artifact.
-2. **`update-manifest`** (publish stage) — Uploads `.xpi` to Package Registry,
-   updates `updates.json` on `main`. Depends on `publish:firefox`.
-3. **`gitlab-release`** (release stage) — Links to the `.xpi` in the Package
-   Registry as the primary Firefox download asset.
+3. **`gitlab-release`** (release stage) — Creates GitLab release with download
+   links. Depends on `publish:firefox` so the `.xpi` is in the Package Registry
+   before the release links to it. Uses the GitLab API directly (not the
+   `release:` keyword) to avoid shell interpretation of backticks and to handle
+   idempotent re-runs.
+4. **`update-manifest`** (release stage) — Uploads `.xpi` to Package Registry,
+   updates `updates.json` on `main`. Depends on both `publish:firefox` and
+   `gitlab-release`.
 
-Both `publish:firefox` and `update-manifest` run automatically on tag pipelines.
-No manual trigger needed — the release process is fully automated.
+All jobs run automatically on tag pipelines. No manual trigger needed.
 
 **`publish:chrome` remains disabled** — Chrome has no equivalent self-distribution
 mechanism. It stays as `when: never` until Chrome Web Store publishing is configured.
@@ -935,8 +939,66 @@ mechanism. It stays as `when: never` until Chrome Web Store publishing is config
 3. Tag triggers pipeline:
    - `build:firefox` builds the extension
    - `package` creates zip artifacts
-   - `gitlab-release` creates GitLab release with download links
    - `publish:firefox` signs `.xpi` via AMO (unlisted)
+   - `gitlab-release` creates GitLab release with download links (after signing)
    - `update-manifest` uploads `.xpi` to Package Registry + updates `updates.json` on `main`
 4. Firefox users with the extension installed receive the update automatically
 5. New users download the `.xpi` from the GitLab release page
+
+---
+
+## 2026-02-19 — Fix CI Release Pipeline (Pipeline #1646887 Failures)
+
+### Problems
+
+Three issues identified from the first tag pipeline run (`v0.1.3`):
+
+1. **`gitlab-release` ran before `publish:firefox` finished** — `gitlab-release`
+   was in the `release` stage which ran _before_ the `publish` stage. The release
+   linked to a Package Registry URL that didn't exist yet.
+
+2. **`gitlab-release` backtick interpretation** — The `release:` keyword in
+   GitLab CI passes the description through `glab` which interprets backticks
+   as shell command substitution. Strings like `` `.xpi` `` and
+   `` `chrome://extensions` `` caused `/bin/sh: eval: .xpi: not found` errors.
+
+3. **`gitlab-release` "already exists"** — The release for `v0.1.3` was created
+   by an earlier retry attempt. The `release:` keyword doesn't support updating
+   existing releases.
+
+4. **`update-manifest` 403 on commit** — The `PUT` to the repository files API
+   returned HTTP 403. Diagnostic: the token can read but not write. Added verbose
+   error output to diagnose the root cause (token scope vs branch protection).
+
+### Fixes
+
+#### Fix 1: Reorder stages
+
+Stages changed from `lint → test → build → tag → release → publish` to
+`lint → test → build → tag → package → publish → release`.
+
+- `package` (formerly part of `release`) gets its own stage
+- `publish:firefox` stays in the `publish` stage
+- `gitlab-release` and `update-manifest` move to the `release` stage (now last)
+- `gitlab-release` depends on `publish:firefox` via `needs:`
+- `update-manifest` depends on both `publish:firefox` and `gitlab-release`
+
+#### Fix 2: Use GitLab API instead of release: keyword
+
+Replaced the `release:` keyword with direct GitLab API calls via `curl`. This:
+
+- Avoids backtick shell interpretation entirely
+- Handles "release already exists" (HTTP 409) gracefully by updating asset links
+- Gives full control over error handling and output
+
+#### Fix 3: Better error diagnostics for updates.json commit
+
+Changed the `curl` call from `--fail` (which silently fails) to capturing the
+HTTP status code and response body. On failure, prints the GitLab error message
+and troubleshooting hints (token scope, maintainer role, branch protection).
+
+#### Fix 4: Use CI_JOB_TOKEN for Package Registry
+
+Switched the Package Registry upload from `PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}`
+to `JOB-TOKEN: ${CI_JOB_TOKEN}`. The CI job token has native package registry
+write access without needing additional token configuration.
