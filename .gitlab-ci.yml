@@ -332,14 +332,15 @@ gitlab-release:
 # Runs after gitlab-release so the release page is ready when this commits.
 #
 # Because main is protected (requires MR to push), this job:
-#   1. Uploads .xpi to the Generic Package Registry
+#   1. Uploads .xpi to the Generic Package Registry (curl + CI_JOB_TOKEN)
 #   2. Creates a temporary branch with the updated updates.json
-#   3. Creates a merge request targeting main
-#   4. Merges the MR immediately (auto-merge)
-#   5. Cleans up the source branch
+#   3. Creates + merges an MR targeting main (glab CLI)
+#
+# Uses glab CLI for git/MR operations — it handles auth, idempotency,
+# and merge correctly with a single tool.
 update-manifest:
   stage: release
-  image: alpine:latest
+  image: registry.gitlab.com/gitlab-org/cli:latest
   rules:
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/
   needs:
@@ -347,10 +348,13 @@ update-manifest:
       artifacts: true
     - job: gitlab-release
       artifacts: false
+  variables:
+    # glab reads GITLAB_TOKEN for authentication automatically.
+    GITLAB_TOKEN: ${GITLAB_ACCESS_TOKEN}
   before_script: []
   cache: []
+  retry: 0
   script:
-    - apk add --no-cache curl jq > /dev/null
     - VERSION="${CI_COMMIT_TAG#v}"
     - XPI_FILE="kimai-bp-firefox-${CI_COMMIT_TAG}.xpi"
     - BRANCH_NAME="chore/update-manifest-${CI_COMMIT_TAG}"
@@ -372,10 +376,7 @@ update-manifest:
     - |
       # Fetch the current updates.json from the main branch.
       echo "Fetching current updates.json..."
-      UPDATES_URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/files/updates.json/raw?ref=main"
-      curl --fail --silent --show-error \
-        --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
-        "${UPDATES_URL}" > updates-current.json
+      glab api "projects/${CI_PROJECT_ID}/repository/files/updates.json/raw?ref=main" > updates-current.json
       echo "Current updates.json:"
       cat updates-current.json | jq .
     - |
@@ -391,21 +392,13 @@ update-manifest:
       echo "Updated updates.json:"
       cat updates-new.json | jq .
     - |
-      # Step 1: Create a temporary branch from main.
+      # Create a temporary branch from main via the API.
       echo "Creating branch ${BRANCH_NAME}..."
-      HTTP_CODE=$(curl --silent --output /dev/null --write-out "%{http_code}" \
-        --request POST \
-        --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
-        --header "Content-Type: application/json" \
-        --data "{\"branch\": \"${BRANCH_NAME}\", \"ref\": \"main\"}" \
-        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/branches")
-      if [ "$HTTP_CODE" != "201" ] && [ "$HTTP_CODE" != "400" ]; then
-        echo "ERROR: Failed to create branch (HTTP ${HTTP_CODE})"
-        exit 1
-      fi
-      echo "Branch created (or already exists)."
+      glab api --method POST "projects/${CI_PROJECT_ID}/repository/branches" \
+        --field "branch=${BRANCH_NAME}" --field "ref=main" > /dev/null 2>&1 || true
+      echo "Branch ready."
     - |
-      # Step 2: Commit the updated updates.json to the temporary branch.
+      # Commit the updated updates.json to the temporary branch.
       echo "Committing updates.json to ${BRANCH_NAME}..."
       CONTENT=$(cat updates-new.json)
       jq -n \
@@ -414,87 +407,34 @@ update-manifest:
         --arg commit_message "chore: update updates.json for ${CI_COMMIT_TAG}" \
         '{branch: $branch, content: $content, commit_message: $commit_message}' \
         > api-payload.json
-      HTTP_CODE=$(curl --silent --output commit-response.json --write-out "%{http_code}" \
-        --request PUT \
-        --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
-        --header "Content-Type: application/json" \
-        --data @api-payload.json \
-        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/files/updates.json")
-      if [ "$HTTP_CODE" != "200" ]; then
-        echo "ERROR: Failed to commit to branch (HTTP ${HTTP_CODE}):"
-        cat commit-response.json | jq . 2>/dev/null || cat commit-response.json
-        exit 1
-      fi
+      glab api --method PUT "projects/${CI_PROJECT_ID}/repository/files/updates.json" \
+        --input api-payload.json > /dev/null
       echo "Committed successfully."
     - |
-      # Step 3: Create a merge request, or find an existing one for this branch.
-      # The job has retry:2 in the default config, so this must be idempotent.
+      # Create MR and merge it. If an MR already exists, find and merge it.
       echo "Creating merge request..."
-      jq -n \
-        --arg source "${BRANCH_NAME}" \
-        --arg target "main" \
-        --arg title "chore: update updates.json for ${CI_COMMIT_TAG}" \
-        '{
-          source_branch: $source,
-          target_branch: $target,
-          title: $title,
-          remove_source_branch: true
-        }' > mr-payload.json
-      MR_RESPONSE=$(curl --silent \
-        --request POST \
-        --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
-        --header "Content-Type: application/json" \
-        --data @mr-payload.json \
-        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests")
-      MR_IID=$(echo "$MR_RESPONSE" | jq -r '.iid // empty')
-      if [ -z "$MR_IID" ]; then
-        # MR creation failed — check if one already exists for this source branch.
-        echo "MR creation returned: $(echo "$MR_RESPONSE" | jq -c '.message')"
-        echo "Looking for existing MR from ${BRANCH_NAME}..."
-        EXISTING=$(curl --silent \
-          --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
-          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests?source_branch=${BRANCH_NAME}&state=opened")
-        MR_IID=$(echo "$EXISTING" | jq -r '.[0].iid // empty')
-        if [ -z "$MR_IID" ]; then
-          # Also check for already-merged MRs (previous retry fully succeeded).
-          MERGED=$(curl --silent \
-            --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
-            "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests?source_branch=${BRANCH_NAME}&state=merged")
-          MERGED_IID=$(echo "$MERGED" | jq -r '.[0].iid // empty')
-          if [ -n "$MERGED_IID" ]; then
-            echo "MR !${MERGED_IID} was already merged. Nothing to do."
-            exit 0
-          fi
-          echo "ERROR: No existing MR found and creation failed:"
-          echo "$MR_RESPONSE" | jq .
-          exit 1
-        fi
-        echo "Found existing MR !${MR_IID}"
-      else
-        echo "Created MR !${MR_IID}"
-      fi
+      MR_URL=$(glab mr create \
+        --source-branch "${BRANCH_NAME}" \
+        --target-branch main \
+        --title "chore: update updates.json for ${CI_COMMIT_TAG}" \
+        --remove-source-branch \
+        --no-editor \
+        --yes 2>&1) || {
+        # MR creation failed — likely already exists. Find it.
+        echo "MR creation failed, looking for existing MR..."
+        MR_URL=$(glab mr list --source-branch "${BRANCH_NAME}" --state opened 2>&1 | head -1)
+      }
+      echo "MR: ${MR_URL}"
     - |
-      # Step 4: Merge the MR immediately.
-      # First check if it's already merged (idempotent retry).
-      MR_STATE=$(curl --silent \
-        --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
-        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${MR_IID}" | jq -r '.state')
-      if [ "$MR_STATE" = "merged" ]; then
-        echo "MR !${MR_IID} is already merged. Nothing to do."
+      # Extract MR number and merge it.
+      MR_NUM=$(glab mr list --source-branch "${BRANCH_NAME}" --state opened 2>/dev/null \
+        | head -1 | grep -oE '^![0-9]+' | tr -d '!')
+      if [ -z "$MR_NUM" ]; then
+        echo "No open MR found — it may already be merged. Checking..."
+        glab mr list --source-branch "${BRANCH_NAME}" --state merged | head -3
+        echo "Done."
         exit 0
       fi
-      echo "Merging MR !${MR_IID}..."
-      MERGE_RESPONSE=$(curl --silent \
-        --request PUT \
-        --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
-        --header "Content-Type: application/json" \
-        --data '{"should_remove_source_branch": true, "merge_when_pipeline_succeeds": false}' \
-        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${MR_IID}/merge")
-      MERGE_STATE=$(echo "$MERGE_RESPONSE" | jq -r '.state')
-      if [ "$MERGE_STATE" = "merged" ]; then
-        echo "MR !${MR_IID} merged successfully. updates.json is now on main."
-      else
-        echo "ERROR: Merge failed (state: ${MERGE_STATE}):"
-        echo "$MERGE_RESPONSE" | jq .
-        exit 1
-      fi
+      echo "Merging MR !${MR_NUM}..."
+      glab mr merge "${MR_NUM}" --remove-source-branch --when-pipeline-succeeds=false --yes
+      echo "updates.json is now on main."

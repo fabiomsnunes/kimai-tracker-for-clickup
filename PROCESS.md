@@ -1061,3 +1061,33 @@ Made all steps fully idempotent:
   same source branch and use it. Also check for already-merged MRs (previous
   retry fully succeeded) and exit cleanly.
 - **MR merge**: check MR state before merging — if already merged, exit cleanly.
+
+---
+
+## 2026-02-19 — Rewrite update-manifest to Use glab CLI
+
+### Problem
+
+Pipeline #1646914: the idempotency fix worked (found existing MR !10), but
+the merge API call returned `401 Unauthorized`. The `GITLAB_ACCESS_TOKEN` can
+create branches, commits, and MRs via the API, but the merge endpoint requires
+different auth handling. Raw `curl` calls were also becoming fragile and hard
+to debug across multiple API interactions.
+
+Additionally, the job `retry: 2` (from the default config) created duplicate
+pipelines from each branch/MR creation attempt.
+
+### Fix
+
+Rewrote the `update-manifest` job to use the `glab` CLI instead of raw `curl`
+for all git and MR operations:
+
+- **Image**: `registry.gitlab.com/gitlab-org/cli:latest` (includes glab + curl)
+- **Auth**: `GITLAB_TOKEN` env var (set from `GITLAB_ACCESS_TOKEN`) — glab
+  reads this automatically
+- **Retry**: set `retry: 0` to prevent duplicate branch/MR creation from
+  automatic retries
+- **MR workflow**: `glab mr create` + `glab mr merge` — handles auth, error
+  messages, and edge cases natively
+- **Package upload**: still uses `curl` + `CI_JOB_TOKEN` (glab has no package
+  registry command)
