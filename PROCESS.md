@@ -1168,3 +1168,47 @@ The v0.1.9 tag pipeline should:
 
 After this, `updates.json` on main should contain the first version entry,
 and Firefox auto-updates will work.
+
+---
+
+## 2026-02-19 — Fix update-manifest: glab mr create Title Flag
+
+### Problem
+
+Pipeline #1646932 (v0.1.9): all curl-based API calls in `update-manifest` succeeded
+(fetch updates.json, create branch, commit), but `glab mr create` failed with:
+
+```
+--Title or --fill required for non-interactive mode..
+```
+
+This despite `--title "chore: update updates.json for v0.1.9"` being passed.
+The `gitlab-release` job succeeded — .xpi upload and release creation both worked.
+
+### Root Cause
+
+The `glab` CLI image (`registry.gitlab.com/gitlab-org/cli:latest`) may have been
+updated and the `--title` long-form flag behavior changed in non-interactive mode.
+Alternatively, the `--no-editor` flag may be consuming the next argument or
+interfering with flag parsing in the CI shell environment (BusyBox ash on Alpine).
+
+### Fix
+
+- Use short form `-t` instead of `--title`
+- Pre-expand the title into a shell variable to avoid any quoting edge cases
+- Add explicit `-d` (description) to avoid prompts
+- Remove `--no-editor` flag (not needed when `-d` is provided)
+
+### Additional Change: data_collection_permissions
+
+Changed `data_collection_permissions.required` from `['authenticationInfo']` to
+`['none']` in `wxt.config.ts`.
+
+The previous declaration incorrectly implied the extension collects authentication
+data and transmits it externally. In reality, the Kimai URL and API token are
+stored in `browser.storage.sync` and only sent to the user's own Kimai instance —
+never to third parties or the extension developer.
+
+The `data_collection_permissions` field itself is mandatory for AMO submissions
+since November 2025, so it cannot be removed entirely. Setting it to `none`
+accurately declares the extension's data handling.

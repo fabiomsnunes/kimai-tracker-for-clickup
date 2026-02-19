@@ -405,12 +405,13 @@ update-manifest:
     - |
       # Create MR via glab (handles auth for MR operations correctly).
       echo "Creating merge request..."
+      MR_TITLE="chore: update updates.json for ${CI_COMMIT_TAG}"
       glab mr create \
         --source-branch "${BRANCH_NAME}" \
         --target-branch main \
-        --title "chore: update updates.json for ${CI_COMMIT_TAG}" \
+        -t "${MR_TITLE}" \
+        -d "Automated: add ${CI_COMMIT_TAG} to updates.json for Firefox auto-update." \
         --remove-source-branch \
-        --no-editor \
         --yes 2>&1 || echo "MR may already exist."
     - |
       # Find and merge the MR.
