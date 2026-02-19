@@ -32,9 +32,13 @@ export default defineConfig({
       gecko: {
         id: 'kimai-bp@lakedrops.com',
         strict_min_version: '145.0',
-        // Required by AMO since Nov 2025 for new submissions.
-        // WXT types don't include this yet, hence the type assertion.
+        // update_url enables Firefox auto-update for self-distributed (unlisted) builds.
+        // Points to a static JSON manifest in the repository, updated by CI on each release.
+        // WXT types don't include update_url or data_collection_permissions yet, hence the
+        // type assertion.
         ...({
+          update_url: 'https://gitlab.lakedrops.com/jurgenhaas/kimai-bp/-/raw/main/updates.json',
+          // Required by AMO since Nov 2025 for new submissions.
           data_collection_permissions: {
             required: ['authenticationInfo'],
           },

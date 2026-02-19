@@ -805,3 +805,138 @@ Removed the `lastUsedTags.setValue(settings.tags ?? [])` line from the `StartTra
 - `pnpm lint` — 0 warnings/errors
 - `pnpm format:check` — All files formatted
 - `pnpm test` — 150/150 tests pass
+
+---
+
+## 2026-02-19 — Firefox Self-Distribution via Unlisted AMO Signing
+
+### Problem
+
+The extension needs to be distributable to Firefox users without going through the
+public Firefox Add-ons (AMO) listing or the Chrome Web Store. The `publish:firefox`
+and `publish:chrome` CI jobs were disabled (`when: never`) and configured for public
+store publishing, which requires store review, public listing, and additional overhead.
+
+Users should be able to install the extension from the GitLab repository and receive
+automatic updates without manual intervention.
+
+### Design Decisions
+
+#### Decision 1: AMO Unlisted Signing (`--channel=unlisted`)
+
+**Chosen: Sign via AMO with `--channel=unlisted` instead of `--channel=listed`.**
+
+Mozilla requires all Firefox extensions to be signed by AMO before they can be
+permanently installed (non-temporary). AMO offers two signing channels:
+
+- **`listed`** — Extension appears on the public AMO store. Subject to review.
+- **`unlisted`** — Extension is signed but NOT listed on AMO. The developer
+  distributes the signed `.xpi` themselves.
+
+Unlisted signing gives us a Mozilla-signed `.xpi` that Firefox trusts as a real
+extension (no developer mode warnings, no removal on browser restart), while
+keeping distribution fully under our control via GitLab Releases.
+
+#### Decision 2: Firefox Update Manifest (`updates.json`)
+
+**Chosen: Commit `updates.json` to the repository root, served via GitLab raw file URL.**
+
+Firefox supports a self-hosted update mechanism via the `update_url` field in
+`browser_specific_settings.gecko`. The extension manifest points to a JSON file
+that Firefox periodically fetches to check for newer versions.
+
+The update manifest format (per [MDN docs](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/browser_specific_settings)):
+
+```json
+{
+  "addons": {
+    "kimai-bp@lakedrops.com": {
+      "updates": [
+        {
+          "version": "0.1.2",
+          "update_link": "https://gitlab.lakedrops.com/.../kimai-bp-firefox-v0.1.2.xpi"
+        }
+      ]
+    }
+  }
+}
+```
+
+**Why GitLab raw file URL?** The project is public, so
+`https://gitlab.lakedrops.com/jurgenhaas/kimai-bp/-/raw/main/updates.json`
+is accessible without authentication. No extra infrastructure needed.
+
+**Why not GitLab Pages?** Pages would work but adds configuration overhead
+(requires enabling Pages on the project, a `.gitlab-ci.yml` pages job, etc.)
+for no practical benefit — the raw file URL is simpler and sufficient.
+
+**CI auto-update flow:** The `update-manifest` CI job (runs on tag pipelines):
+
+1. Uploads the signed `.xpi` to the GitLab Generic Package Registry
+   (stable, versioned URL that doesn't expire like job artifacts)
+2. Fetches the current `updates.json` from `main` via the GitLab API
+3. Appends a new version entry with the `.xpi` download URL
+4. Commits the updated `updates.json` back to `main`
+
+This means every release automatically makes the new version discoverable
+by all existing Firefox installations.
+
+#### Decision 3: .xpi Hosting — GitLab Generic Package Registry
+
+**Chosen: GitLab Generic Package Registry for signed `.xpi` files.**
+
+The signed `.xpi` needs a stable, permanent URL. CI job artifacts expire
+(configured as 4 weeks), so they are unsuitable for the `update_link` in
+`updates.json` — Firefox clients may check for updates weeks or months later.
+
+The Generic Package Registry provides versioned, permanent URLs:
+`https://gitlab.lakedrops.com/jurgenhaas/kimai-bp/-/packages/generic/kimai-bp-firefox/0.1.2/kimai-bp-firefox-v0.1.2.xpi`
+
+These URLs don't expire and work without authentication on public projects.
+
+#### Decision 4: Pipeline Structure
+
+**Changed: `publish:firefox` is now automatic (not manual, not disabled).**
+
+The previous pipeline had `publish:firefox` with `when: never`. The new pipeline:
+
+1. **`publish:firefox`** (publish stage) — Signs the extension via AMO unlisted,
+   produces a signed `.xpi` artifact.
+2. **`update-manifest`** (publish stage) — Uploads `.xpi` to Package Registry,
+   updates `updates.json` on `main`. Depends on `publish:firefox`.
+3. **`gitlab-release`** (release stage) — Links to the `.xpi` in the Package
+   Registry as the primary Firefox download asset.
+
+Both `publish:firefox` and `update-manifest` run automatically on tag pipelines.
+No manual trigger needed — the release process is fully automated.
+
+**`publish:chrome` remains disabled** — Chrome has no equivalent self-distribution
+mechanism. It stays as `when: never` until Chrome Web Store publishing is configured.
+
+### What Was Changed
+
+#### New Files
+
+| File           | Purpose                                                       |
+| -------------- | ------------------------------------------------------------- |
+| `updates.json` | Firefox update manifest (seed file, updated by CI on release) |
+
+#### Modified Files
+
+| File             | Changes                                                                                                                                                                            |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `wxt.config.ts`  | Added `update_url` to `browser_specific_settings.gecko` pointing to `updates.json`                                                                                                 |
+| `.gitlab-ci.yml` | Rewrote `publish:firefox` for unlisted signing; added `update-manifest` job; updated `gitlab-release` with `.xpi` asset and improved install instructions; updated header comments |
+
+### Release Flow (New)
+
+1. Bump version in `package.json`, commit and push to `main`
+2. CI `auto-tag` creates `vX.Y.Z` tag
+3. Tag triggers pipeline:
+   - `build:firefox` builds the extension
+   - `package` creates zip artifacts
+   - `gitlab-release` creates GitLab release with download links
+   - `publish:firefox` signs `.xpi` via AMO (unlisted)
+   - `update-manifest` uploads `.xpi` to Package Registry + updates `updates.json` on `main`
+4. Firefox users with the extension installed receive the update automatically
+5. New users download the `.xpi` from the GitLab release page

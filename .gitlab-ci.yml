@@ -6,15 +6,20 @@
 #   build   — WXT builds for Chrome and Firefox (every push/MR)
 #   tag     — Auto-create a vX.Y.Z tag when package.json version changes (main only)
 #   release — Package zips + create GitLab release (tags only: v*)
-#   publish — Upload to Chrome Web Store + Firefox AMO (tags only, manual)
+#   publish — Sign Firefox extension (unlisted) via AMO + update self-hosted
+#             update manifest (tags only). Chrome Web Store upload is disabled.
 #
 # Required CI/CD variables (Settings > CI/CD > Variables, masked + protected):
+#   GITLAB_ACCESS_TOKEN  — GitLab personal access token (api scope) for auto-tag
+#                          and committing updates.json back to main
+#   AMO_API_KEY          — Firefox AMO JWT issuer (for unlisted signing)
+#   AMO_API_SECRET       — Firefox AMO JWT secret (for unlisted signing)
+#
+# Optional CI/CD variables (for future Chrome Web Store publishing):
 #   CWS_CLIENT_ID       — Google OAuth2 client ID
 #   CWS_CLIENT_SECRET   — Google OAuth2 client secret
 #   CWS_REFRESH_TOKEN   — Google OAuth2 refresh token
 #   CWS_EXTENSION_ID    — Chrome Web Store extension ID
-#   AMO_API_KEY          — Firefox AMO JWT issuer
-#   AMO_API_SECRET       — Firefox AMO JWT secret
 
 stages:
   - lint
@@ -176,26 +181,44 @@ gitlab-release:
   cache: []
   script:
     - echo "Creating GitLab release for ${CI_COMMIT_TAG}"
+    # Compute the version without the 'v' prefix for the package registry URL.
+    # GitLab release YAML doesn't support shell parameter expansion like ${VAR#v},
+    # so we export this as an env var and use release-cli's env var substitution.
+    - VERSION="${CI_COMMIT_TAG#v}"
+    - export FIREFOX_XPI_URL="${CI_PROJECT_URL}/-/packages/generic/kimai-bp-firefox/${VERSION}/kimai-bp-firefox-${CI_COMMIT_TAG}.xpi"
+    - echo "Firefox .xpi URL will be ${FIREFOX_XPI_URL}"
   release:
     tag_name: $CI_COMMIT_TAG
     name: 'Kimai Time Tracker ${CI_COMMIT_TAG}'
     description: |
       Release ${CI_COMMIT_TAG} of the Kimai Time Tracker browser extension.
 
-      ## Installation
+      ## Firefox Installation (recommended)
 
-      - **Chrome**: Install from the [Chrome Web Store](https://chrome.google.com/webstore) or load the Chrome zip as an unpacked extension.
-      - **Firefox**: Install from [Firefox Add-ons](https://addons.mozilla.org) or load the Firefox zip as a temporary add-on.
+      Download the signed `.xpi` file below. Firefox will prompt you to install
+      the extension. Future updates are delivered automatically — Firefox checks
+      the update manifest periodically and installs new versions in the background.
+
+      **First install:** Open the `.xpi` link below, or drag the downloaded file
+      onto a Firefox window. Accept the permissions prompt.
+
+      ## Chrome Installation
+
+      Load the Chrome zip as an unpacked extension via `chrome://extensions`
+      (enable Developer mode first).
     assets:
       links:
+        - name: 'Firefox extension (signed .xpi)'
+          url: '${FIREFOX_XPI_URL}'
+          link_type: package
         - name: 'Chrome extension (zip)'
           url: '${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/kimai-bp-chrome-${CI_COMMIT_TAG}.zip?job=package'
           link_type: package
-        - name: 'Firefox extension (zip)'
+        - name: 'Firefox extension (unsigned zip)'
           url: '${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/kimai-bp-firefox-${CI_COMMIT_TAG}.zip?job=package'
-          link_type: package
+          link_type: other
 
-# ─── PUBLISH STAGE (tags only, manual trigger) ──────────────────────────────
+# ─── PUBLISH STAGE (tags only) ───────────────────────────────────────────────
 
 publish:chrome:
   stage: publish
@@ -219,20 +242,105 @@ publish:chrome:
       --client-secret ${CWS_CLIENT_SECRET}
       --refresh-token ${CWS_REFRESH_TOKEN}
 
+# Signs the Firefox extension as unlisted via AMO and produces a downloadable .xpi.
+# The signed .xpi is used by the update-manifest and gitlab-release jobs.
 publish:firefox:
   stage: publish
   rules:
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/
-      when: never # temporarily disabled; re-enable by changing back to: when: manual
-      allow_failure: true
   needs:
-    - job: package
-      artifacts: true
     - job: build:firefox
       artifacts: true
   script:
+    - VERSION="${CI_COMMIT_TAG#v}"
+    - echo "Signing Firefox extension v${VERSION} (unlisted)..."
+    # web-ext sign --channel=unlisted submits to AMO for signing without public listing.
+    # The signed .xpi is written to web-ext-artifacts/.
     - npx web-ext sign
       --source-dir .output/firefox-mv3/
+      --artifacts-dir web-ext-artifacts/
       --api-key ${AMO_API_KEY}
       --api-secret ${AMO_API_SECRET}
-      --channel listed
+      --channel unlisted
+    # Rename the signed .xpi to a predictable filename for downstream jobs.
+    - mv web-ext-artifacts/*.xpi kimai-bp-firefox-${CI_COMMIT_TAG}.xpi
+    - ls -lh kimai-bp-firefox-${CI_COMMIT_TAG}.xpi
+  artifacts:
+    paths:
+      - 'kimai-bp-firefox-*.xpi'
+    expire_in: 4 weeks
+
+# Updates the updates.json manifest in the main branch so Firefox clients
+# discover the new version automatically. Also uploads the signed .xpi as
+# a Generic Package so it has a stable download URL for updates.json.
+update-manifest:
+  stage: publish
+  image: alpine:latest
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/
+  needs:
+    - job: publish:firefox
+      artifacts: true
+  before_script: []
+  cache: []
+  script:
+    - apk add --no-cache curl jq > /dev/null
+    - VERSION="${CI_COMMIT_TAG#v}"
+    - XPI_FILE="kimai-bp-firefox-${CI_COMMIT_TAG}.xpi"
+    - |
+      # Upload the signed .xpi to the GitLab Generic Package Registry.
+      # This gives us a stable, versioned URL that won't expire (unlike job artifacts).
+      echo "Uploading ${XPI_FILE} to Generic Package Registry..."
+      UPLOAD_URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/kimai-bp-firefox/${VERSION}/${XPI_FILE}"
+      curl --fail --silent --show-error \
+        --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
+        --upload-file "${XPI_FILE}" \
+        "${UPLOAD_URL}"
+      echo ""
+      echo "Uploaded to: ${UPLOAD_URL}"
+    - |
+      # Build the download URL for the .xpi in the package registry.
+      XPI_URL="${CI_PROJECT_URL}/-/packages/generic/kimai-bp-firefox/${VERSION}/${XPI_FILE}"
+      echo "Download URL: ${XPI_URL}"
+    - |
+      # Fetch the current updates.json from the main branch.
+      echo "Fetching current updates.json..."
+      UPDATES_URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/files/updates.json/raw?ref=main"
+      curl --fail --silent --show-error \
+        --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
+        "${UPDATES_URL}" > updates-current.json
+      echo "Current updates.json:"
+      cat updates-current.json | jq .
+    - |
+      # Append the new version entry to the updates array.
+      # Each entry contains the version and the download link to the signed .xpi.
+      echo "Adding version ${VERSION}..."
+      NEW_ENTRY=$(jq -n \
+        --arg version "${VERSION}" \
+        --arg update_link "${XPI_URL}" \
+        '{version: $version, update_link: $update_link}')
+      jq --argjson entry "${NEW_ENTRY}" \
+        '.addons["kimai-bp@lakedrops.com"].updates += [$entry]' \
+        updates-current.json > updates-new.json
+      echo "Updated updates.json:"
+      cat updates-new.json | jq .
+    - |
+      # Commit the updated updates.json back to the main branch via the GitLab API.
+      # We use jq to construct the API payload to safely encode the JSON content,
+      # avoiding issues with nested quotes or special characters.
+      echo "Committing updated updates.json to main..."
+      CONTENT=$(cat updates-new.json)
+      jq -n \
+        --arg branch "main" \
+        --arg content "${CONTENT}" \
+        --arg commit_message "chore: update updates.json for ${CI_COMMIT_TAG}" \
+        '{branch: $branch, content: $content, commit_message: $commit_message}' \
+        > api-payload.json
+      curl --fail --silent --show-error \
+        --request PUT \
+        --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
+        --header "Content-Type: application/json" \
+        --data @api-payload.json \
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/files/updates.json"
+      echo ""
+      echo "updates.json committed successfully."
