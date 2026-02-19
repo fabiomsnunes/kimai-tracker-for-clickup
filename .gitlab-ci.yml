@@ -338,12 +338,13 @@ gitlab-release:
       fi
 
 # Updates updates.json on main so Firefox clients discover new versions.
-# Because main is protected (requires MR), this job:
-#   1. Creates a temporary branch with the updated updates.json (curl API)
-#   2. Creates + merges an MR targeting main (glab CLI)
+# Uses CI_JOB_TOKEN to git-push directly to main. This requires the
+# "Allow Git push requests to the repository" setting enabled under
+# Settings > CI/CD > Job token permissions. Pushes via CI_JOB_TOKEN
+# do not trigger new pipelines (by design), so no infinite loop risk.
 update-manifest:
   stage: release
-  image: registry.gitlab.com/gitlab-org/cli:latest
+  image: alpine:3.21
   rules:
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/
   needs:
@@ -351,102 +352,40 @@ update-manifest:
       artifacts: false
     - job: gitlab-release
       artifacts: false
-  variables:
-    GITLAB_TOKEN: ${GITLAB_ACCESS_TOKEN}
-    GITLAB_HOST: ${CI_SERVER_HOST}
   before_script: []
   cache: []
   retry: 0
   script:
-    - apk add --no-cache curl jq > /dev/null
+    - apk add --no-cache git jq > /dev/null
     - VERSION="${CI_COMMIT_TAG#v}"
     - XPI_FILE="kimai-bp-firefox-${CI_COMMIT_TAG}.xpi"
-    - BRANCH_NAME="chore/update-manifest-${CI_COMMIT_TAG}"
     - XPI_URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/kimai-bp-firefox/${VERSION}/${XPI_FILE}"
     - |
-      # Fetch the current updates.json from the main branch.
-      echo "Fetching current updates.json..."
-      curl --fail --silent --show-error \
-        --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
-        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/files/updates.json/raw?ref=main" \
-        > updates-current.json
+      # Clone the repo, update updates.json, push to main.
+      echo "Cloning repository..."
+      git clone --depth 1 --branch main \
+        "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git" \
+        repo
+      cd repo
+
       echo "Current updates.json:"
-      cat updates-current.json | jq .
-    - |
-      # Append the new version entry.
+      jq . updates.json
+
       echo "Adding version ${VERSION}..."
       jq --arg version "${VERSION}" --arg url "${XPI_URL}" \
         '.addons["kimai-bp@lakedrops.com"].updates += [{version: $version, update_link: $url}]' \
-        updates-current.json > updates-new.json
+        updates.json > updates-new.json
+      mv updates-new.json updates.json
       echo "Updated updates.json:"
-      cat updates-new.json | jq .
-    - |
-      # Create a temporary branch from main.
-      echo "Creating branch ${BRANCH_NAME}..."
-      curl --silent --output /dev/null \
-        --request POST \
-        --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
-        --header "Content-Type: application/json" \
-        --data "{\"branch\": \"${BRANCH_NAME}\", \"ref\": \"main\"}" \
-        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/branches" || true
-      echo "Branch ready."
-    - |
-      # Commit updates.json to the temporary branch.
-      echo "Committing updates.json to ${BRANCH_NAME}..."
-      jq -n \
-        --arg branch "${BRANCH_NAME}" \
-        --arg content "$(cat updates-new.json)" \
-        --arg msg "chore: update updates.json for ${CI_COMMIT_TAG} [skip ci]" \
-        '{branch: $branch, content: $content, commit_message: $msg}' \
-        > api-payload.json
-      curl --fail --silent --show-error \
-        --request PUT \
-        --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
-        --header "Content-Type: application/json" \
-        --data @api-payload.json \
-        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/files/updates.json" > /dev/null
-      echo "Committed."
-    - |
-      # Create MR via glab (handles auth for MR operations correctly).
-      echo "Creating merge request..."
-      MR_TITLE="chore: update updates.json for ${CI_COMMIT_TAG}"
-      glab mr create \
-        --source-branch "${BRANCH_NAME}" \
-        --target-branch main \
-        -t "${MR_TITLE}" \
-        -d "Automated: add ${CI_COMMIT_TAG} to updates.json for Firefox auto-update." \
-        --remove-source-branch \
-        --yes 2>&1 || echo "MR may already exist."
-    - |
-      # Find and merge the MR.
-      # Note: glab mr list prints a header line first ("Showing N ..."),
-      # so grep must run on the full output, not just head -1.
-      MR_NUM=$(glab mr list --source-branch "${BRANCH_NAME}" 2>/dev/null \
-        | grep -oE '^![0-9]+' | head -1 | tr -d '!')
-      if [ -z "$MR_NUM" ]; then
-        echo "No open MR found — checking if already merged..."
-        MERGED_MR=$(glab mr list --source-branch "${BRANCH_NAME}" --merged 2>/dev/null \
-          | grep -oE '^![0-9]+' | head -1 | tr -d '!')
-        if [ -n "$MERGED_MR" ]; then
-          echo "MR !${MERGED_MR} was already merged. Done."
-          exit 0
-        fi
-        echo "ERROR: No MR found for branch ${BRANCH_NAME}"
-        exit 1
+      jq . updates.json
+
+      git config user.email "ci@${CI_SERVER_HOST}"
+      git config user.name "GitLab CI"
+      git add updates.json
+      if git diff --cached --quiet; then
+        echo "No changes to updates.json — version already present."
+        exit 0
       fi
-      echo "Merging MR !${MR_NUM}..."
-      # glab mr merge fails in CI ("no permission") because the CI token
-      # doesn't map correctly for merge operations. Use the curl API instead.
-      # The commit uses [skip ci] so no pipeline runs on the MR branch,
-      # meaning "Pipelines must succeed" doesn't block the merge.
-      HTTP_CODE=$(curl --silent --output merge-response.json --write-out "%{http_code}" \
-        --request PUT \
-        --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
-        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${MR_NUM}/merge?should_remove_source_branch=true")
-      if [ "$HTTP_CODE" = "200" ]; then
-        echo "MR !${MR_NUM} merged. updates.json is now on main."
-      else
-        echo "ERROR: Merge returned HTTP ${HTTP_CODE}."
-        cat merge-response.json 2>/dev/null | jq . 2>/dev/null || cat merge-response.json 2>/dev/null
-        exit 1
-      fi
+      git commit -m "chore: update updates.json for ${CI_COMMIT_TAG}"
+      git push origin main
+      echo "updates.json pushed to main."

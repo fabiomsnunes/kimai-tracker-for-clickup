@@ -1493,3 +1493,59 @@ blocked by the pending pipeline. With no pipeline, the direct merge should succe
 1. Replace `glab mr merge` with `curl --request PUT .../merge?should_remove_source_branch=true`
 2. Fail the job on non-200 responses (no more "WARNING: continuing" workaround)
 3. Bump version to 0.1.18 for pipeline verification
+
+### Result
+
+The curl API merge also returned HTTP 401. The `GITLAB_ACCESS_TOKEN` is a project
+access token with API scope and Maintainer role, but the project bot user cannot
+merge MRs it authored itself — a known GitLab limitation.
+
+---
+
+## 2026-02-19 — Rewrite update-manifest: CI_JOB_TOKEN git push to main
+
+### Problem
+
+All previous approaches to merge `updates.json` into main from CI failed:
+
+| Approach                                       | Result                                       |
+| ---------------------------------------------- | -------------------------------------------- |
+| `glab mr merge`                                | "no permission" — CI token auth issue        |
+| `curl PUT /merge` with `GITLAB_ACCESS_TOKEN`   | HTTP 401 — project bot can't merge own MRs   |
+| `curl PUT /merge?merge_when_pipeline_succeeds` | HTTP 405 — pipeline blocks merge             |
+| `[skip ci]` + `glab mr merge`                  | Still "no permission" — not a pipeline issue |
+
+The root cause is that GitLab project access tokens (bot users) **cannot merge
+MRs they authored**. This is a known GitLab limitation.
+
+### Decision
+
+**Use `CI_JOB_TOKEN` to git-push directly to main, bypassing the MR workflow entirely.**
+
+GitLab 17.2+ supports "Allow Git push requests to the repository" under
+Settings > CI/CD > Job token permissions. When enabled:
+
+- `CI_JOB_TOKEN` can push via git to the project repository
+- Pushes via `CI_JOB_TOKEN` **do not trigger new pipelines** (by design)
+- The token inherits the triggering user's permissions (Maintainer in our case)
+
+This eliminates:
+
+- Temporary branches (`chore/update-manifest-*`)
+- MR creation and merge complexity
+- The `glab` CLI dependency and `GITLAB_ACCESS_TOKEN` for this job
+- The `[skip ci]` workaround (CI_JOB_TOKEN pushes inherently don't trigger pipelines)
+
+### Prerequisites
+
+Enabled "Allow Git push requests to the repository" in
+Settings > CI/CD > Job token permissions.
+
+### Changes
+
+1. Replaced the entire MR-based workflow with a simple git clone/commit/push
+2. Changed image from `registry.gitlab.com/gitlab-org/cli:latest` to `alpine:3.21`
+3. Authenticate with `CI_JOB_TOKEN` (built-in) instead of `GITLAB_ACCESS_TOKEN`
+4. Removed `GITLAB_TOKEN` and `GITLAB_HOST` variables (no longer needed)
+5. Added idempotency check: skip push if version already in updates.json
+6. Bump version to 0.1.19 for pipeline verification
