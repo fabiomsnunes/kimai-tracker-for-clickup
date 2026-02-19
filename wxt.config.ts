@@ -32,12 +32,9 @@ export default defineConfig({
       gecko: {
         id: 'kimai-bp@lakedrops.com',
         strict_min_version: '145.0',
-        // update_url enables Firefox auto-update for self-distributed (unlisted) builds.
-        // Points to a static JSON manifest in the repository, updated by CI on each release.
-        // WXT types don't include update_url or data_collection_permissions yet, hence the
+        // WXT types don't include data_collection_permissions yet, hence the
         // type assertion.
         ...({
-          update_url: 'https://gitlab.lakedrops.com/jurgenhaas/kimai-bp/-/raw/main/updates.json',
           // Required by AMO since Nov 2025 for new submissions.
           // Set to 'none': auth credentials stay in browser.storage and are only
           // sent to the user's own Kimai instance — never to third parties.

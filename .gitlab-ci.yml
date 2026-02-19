@@ -6,15 +6,13 @@
 #   build   — WXT builds for Chrome and Firefox (every push/MR)
 #   tag     — Auto-create a vX.Y.Z tag when package.json version changes (main only)
 #   package — Create distributable .zip files (tags only: v*)
-#   publish — Sign Firefox extension (unlisted) via AMO (tags only: v*)
-#   release — Create GitLab release + upload .xpi to Package Registry + update
-#             updates.json on main (tags only: v*)
+#   publish — Submit Firefox extension to AMO (listed) for signing (tags only: v*)
+#   release — Create GitLab release + upload .xpi to Package Registry (tags only: v*)
 #
 # Required CI/CD variables (Settings > CI/CD > Variables, masked + protected):
 #   GITLAB_ACCESS_TOKEN  — GitLab personal access token (api scope) for auto-tag
-#                          and committing updates.json back to main
-#   AMO_API_KEY          — Firefox AMO JWT issuer (for unlisted signing)
-#   AMO_API_SECRET       — Firefox AMO JWT secret (for unlisted signing)
+#   AMO_API_KEY          — Firefox AMO JWT issuer (for listed signing)
+#   AMO_API_SECRET       — Firefox AMO JWT secret (for listed signing)
 #
 # Optional CI/CD variables (for future Chrome Web Store publishing):
 #   CWS_CLIENT_ID       — Google OAuth2 client ID
@@ -196,8 +194,9 @@ publish:chrome:
       --client-secret ${CWS_CLIENT_SECRET}
       --refresh-token ${CWS_REFRESH_TOKEN}
 
-# Signs the Firefox extension as unlisted via AMO and produces a downloadable .xpi.
-# The signed .xpi is used by the update-manifest and gitlab-release jobs.
+# Submits the Firefox extension to AMO as a listed add-on.
+# AMO signs the .xpi and makes it publicly available on addons.mozilla.org.
+# The signed .xpi is also used by the gitlab-release job for direct download.
 publish:firefox:
   stage: publish
   rules:
@@ -207,15 +206,15 @@ publish:firefox:
       artifacts: true
   script:
     - VERSION="${CI_COMMIT_TAG#v}"
-    - echo "Signing Firefox extension v${VERSION} (unlisted)..."
-    # web-ext sign --channel=unlisted submits to AMO for signing without public listing.
+    - echo "Submitting Firefox extension v${VERSION} to AMO (listed)..."
+    # web-ext sign --channel=listed submits to AMO for public listing.
     # The signed .xpi is written to web-ext-artifacts/.
     - npx web-ext sign
       --source-dir .output/firefox-mv3/
       --artifacts-dir web-ext-artifacts/
       --api-key ${AMO_API_KEY}
       --api-secret ${AMO_API_SECRET}
-      --channel unlisted
+      --channel listed
     # Rename the signed .xpi to a predictable filename for downstream jobs.
     - mv web-ext-artifacts/*.xpi kimai-bp-firefox-${CI_COMMIT_TAG}.xpi
     - ls -lh kimai-bp-firefox-${CI_COMMIT_TAG}.xpi
@@ -225,11 +224,11 @@ publish:firefox:
     expire_in: 4 weeks
 
 # ─── RELEASE STAGE (tags only) ──────────────────────────────────────────────
-# Creates GitLab release, uploads .xpi to Package Registry, updates updates.json.
-# Runs after the publish stage so the signed .xpi is available.
+# Creates GitLab release and uploads .xpi to Package Registry for direct download.
+# The primary distribution channel is AMO (listed); this provides an alternative.
 
 # gitlab-release:
-#   1. Uploads signed .xpi to the Package Registry (so the URL is live)
+#   1. Uploads signed .xpi to the Package Registry (direct download alternative)
 #   2. Creates the GitLab release with asset links
 # Uses curl + GITLAB_ACCESS_TOKEN for API calls and CI_JOB_TOKEN for packages.
 gitlab-release:
@@ -270,11 +269,10 @@ gitlab-release:
 
       ## Firefox Installation (recommended)
 
-      Download the signed .xpi file below. Firefox will prompt you to install
-      the extension. Future updates are delivered automatically.
+      Install from [Firefox Add-ons (AMO)](https://addons.mozilla.org/firefox/addon/kimai-time-tracker/).
+      Updates are delivered automatically by Firefox.
 
-      **First install:** Open the .xpi link below, or drag the downloaded file
-      onto a Firefox window. Accept the permissions prompt.
+      Alternatively, download the signed .xpi file below for manual installation.
 
       ## Chrome Installation
 
@@ -336,56 +334,3 @@ gitlab-release:
         cat response.json | jq .
         exit 1
       fi
-
-# Updates updates.json on main so Firefox clients discover new versions.
-# Uses CI_JOB_TOKEN to git-push directly to main. This requires the
-# "Allow Git push requests to the repository" setting enabled under
-# Settings > CI/CD > Job token permissions. Pushes via CI_JOB_TOKEN
-# do not trigger new pipelines (by design), so no infinite loop risk.
-update-manifest:
-  stage: release
-  image: alpine:3.21
-  rules:
-    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/
-  needs:
-    - job: publish:firefox
-      artifacts: false
-    - job: gitlab-release
-      artifacts: false
-  before_script: []
-  cache: []
-  retry: 0
-  script:
-    - apk add --no-cache git jq > /dev/null
-    - VERSION="${CI_COMMIT_TAG#v}"
-    - XPI_FILE="kimai-bp-firefox-${CI_COMMIT_TAG}.xpi"
-    - XPI_URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/kimai-bp-firefox/${VERSION}/${XPI_FILE}"
-    - |
-      # Clone the repo, update updates.json, push to main.
-      echo "Cloning repository..."
-      git clone --depth 1 --branch main \
-        "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git" \
-        repo
-      cd repo
-
-      echo "Current updates.json:"
-      jq . updates.json
-
-      echo "Adding version ${VERSION}..."
-      jq --arg version "${VERSION}" --arg url "${XPI_URL}" \
-        '.addons["kimai-bp@lakedrops.com"].updates += [{version: $version, update_link: $url}]' \
-        updates.json > updates-new.json
-      mv updates-new.json updates.json
-      echo "Updated updates.json:"
-      jq . updates.json
-
-      git config user.email "ci@${CI_SERVER_HOST}"
-      git config user.name "GitLab CI"
-      git add updates.json
-      if git diff --cached --quiet; then
-        echo "No changes to updates.json — version already present."
-        exit 0
-      fi
-      git commit -m "chore: update updates.json for ${CI_COMMIT_TAG}"
-      git push origin main
-      echo "updates.json pushed to main."

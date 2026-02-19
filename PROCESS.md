@@ -1549,3 +1549,51 @@ Settings > CI/CD > Job token permissions.
 4. Removed `GITLAB_TOKEN` and `GITLAB_HOST` variables (no longer needed)
 5. Added idempotency check: skip push if version already in updates.json
 6. Bump version to 0.1.19 for pipeline verification
+
+---
+
+## 2026-02-19 — Switch Firefox distribution from unlisted to listed (AMO)
+
+### Context
+
+The extension was initially submitted to AMO as unlisted (`--channel=unlisted`)
+because listed submissions require human review. We built a self-distribution
+infrastructure: signed `.xpi` files in GitLab Package Registry, `updates.json`
+served from the repo, and a CI job to maintain it.
+
+The extension has now been approved on AMO and can be distributed as a listed
+add-on.
+
+### Decision
+
+**Switch to `--channel=listed` and use AMO as the primary distribution channel.**
+
+Listed distribution means:
+
+- AMO handles updates for all users who install from the store
+- The extension appears in AMO search results
+- No need for `update_url` in the manifest (AMO rejects it for listed extensions)
+- No need for `updates.json` or the `update-manifest` CI job
+
+We keep the signed `.xpi` in the GitLab Package Registry and on the release page
+as an alternative direct download.
+
+### Impact on existing self-hosted users
+
+Users who installed the unlisted `.xpi` (versions 0.1.11-0.1.19) via the
+self-hosted `updates.json` will **not** receive automatic updates to the listed
+version. They will need to:
+
+1. Uninstall the self-hosted version
+2. Install from AMO: https://addons.mozilla.org/firefox/addon/kimai-time-tracker/
+
+This is acceptable since the extension is still in early development with very
+few external users.
+
+### Changes
+
+1. `wxt.config.ts`: removed `update_url` from `browser_specific_settings.gecko`
+2. `.gitlab-ci.yml`: changed `publish:firefox` from `--channel unlisted` to `--channel listed`
+3. `.gitlab-ci.yml`: removed `update-manifest` job entirely
+4. `.gitlab-ci.yml`: updated release description to link to AMO
+5. `updates.json`: kept in repo for historical reference (no longer updated by CI)
