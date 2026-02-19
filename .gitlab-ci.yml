@@ -432,5 +432,8 @@ update-manifest:
         exit 1
       fi
       echo "Merging MR !${MR_NUM}..."
-      glab mr merge "${MR_NUM}" --remove-source-branch --yes
-      echo "updates.json is now on main."
+      # Use --auto-merge so GitLab merges after the MR's pipeline passes.
+      # Direct merge fails with "no permission" because the MR's pipeline
+      # hasn't completed yet and "Pipelines must succeed" is enabled.
+      glab mr merge "${MR_NUM}" --auto-merge --remove-source-branch --yes
+      echo "Auto-merge enabled for MR !${MR_NUM}. GitLab will merge when pipeline passes."

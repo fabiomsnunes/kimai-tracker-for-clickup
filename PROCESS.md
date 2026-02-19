@@ -1285,3 +1285,42 @@ manually), the full pipeline has been validated:
 3. `update-manifest` — fetch, append, branch, commit, MR create all work
 
 The only remaining piece is the auto-merge of the MR within the job.
+
+---
+
+## 2026-02-19 — Fix update-manifest: Auto-Merge for Pipeline Checks
+
+### Problem
+
+Pipeline #1646959 (v0.1.12): MR !18 was created successfully, MR number
+extracted correctly, but `glab mr merge` failed with:
+
+```
+You do not have permission to merge this merge request.
+```
+
+### Root Cause
+
+The `main` branch has "Pipelines must succeed" enabled as a merge check.
+When `glab mr merge` runs immediately after `glab mr create`, the MR's
+pipeline (for the `chore/update-manifest-*` branch) hasn't even started
+yet. GitLab blocks the merge because the pipeline check hasn't passed.
+
+The error message "no permission" is GitLab's way of saying "merge blocked
+by project settings" rather than a token scope issue — confirmed by the
+fact that the same token works for merging from the local CLI (where the
+pipeline has already passed by the time we run the command).
+
+### Fix
+
+Use `--auto-merge` flag instead of direct merge. This tells GitLab to
+queue the merge and execute it automatically once the MR's pipeline passes.
+The CI job exits successfully after enabling auto-merge, without waiting
+for the actual merge to complete.
+
+This is the correct approach because:
+
+- The `chore/update-manifest-*` branch pipelines always succeed (they only
+  contain a trivial JSON file change)
+- The merge happens asynchronously, typically within 2-3 minutes
+- No polling or waiting loop needed in the CI job
