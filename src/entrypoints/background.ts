@@ -8,9 +8,22 @@
 import * as api from '~/lib/api/client';
 import { findMatchingPattern, getSavePattern, savePatternSettings } from '~/lib/patterns/matcher';
 import * as profiles from '~/lib/profiles/manager';
-import { activeTimesheet, lastUsedTags, timerTemplates, urlPatterns } from '~/lib/storage';
+import {
+  activeTimesheet,
+  debugMatchDomain,
+  debugMode,
+  debugProfileYaml,
+  installedProfiles,
+  kimaiBaseUrl,
+  lastUsedTags,
+  profileRepositoryUrl,
+  timerTemplates,
+  urlPatterns,
+  widgetVisible,
+} from '~/lib/storage';
 
 import type { BackgroundMessage, MessageResponseMap } from '~/lib/messages';
+import type { SettingsExportData } from '~/lib/storage/types';
 
 const LOG_PREFIX = '[kimai-bp:background]';
 
@@ -425,6 +438,60 @@ export default defineBackground(() => {
           return {
             error: err instanceof Error ? err.message : 'Failed to start timer from template',
           };
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // Settings export/import
+      // -----------------------------------------------------------------------
+
+      case 'ExportSettings': {
+        try {
+          const exportData: SettingsExportData = {
+            exportVersion: 1,
+            exportedAt: new Date().toISOString(),
+            kimaiBaseUrl: await kimaiBaseUrl.getValue(),
+            profileRepositoryUrl: await profileRepositoryUrl.getValue(),
+            widgetVisible: await widgetVisible.getValue(),
+            debugMode: await debugMode.getValue(),
+            timerTemplates: await timerTemplates.getValue(),
+            installedProfiles: await installedProfiles.getValue(),
+            urlPatterns: await urlPatterns.getValue(),
+            lastUsedTags: await lastUsedTags.getValue(),
+            debugProfileYaml: await debugProfileYaml.getValue(),
+            debugMatchDomain: await debugMatchDomain.getValue(),
+          };
+          console.log(`${LOG_PREFIX} Settings exported at ${exportData.exportedAt}`);
+          return { data: exportData };
+        } catch (err: unknown) {
+          return { error: err instanceof Error ? err.message : 'Failed to export settings' };
+        }
+      }
+
+      case 'ImportSettings': {
+        try {
+          const { data } = message;
+
+          if (data.exportVersion !== 1) {
+            return { error: `Unsupported export version: ${String(data.exportVersion)}` };
+          }
+
+          // Restore all settings (API token is intentionally not in the export)
+          await kimaiBaseUrl.setValue(data.kimaiBaseUrl);
+          await profileRepositoryUrl.setValue(data.profileRepositoryUrl);
+          await widgetVisible.setValue(data.widgetVisible);
+          await debugMode.setValue(data.debugMode);
+          await timerTemplates.setValue(data.timerTemplates);
+          await installedProfiles.setValue(data.installedProfiles);
+          await urlPatterns.setValue(data.urlPatterns);
+          await lastUsedTags.setValue(data.lastUsedTags);
+          await debugProfileYaml.setValue(data.debugProfileYaml);
+          await debugMatchDomain.setValue(data.debugMatchDomain);
+
+          console.log(`${LOG_PREFIX} Settings imported (exported at ${data.exportedAt})`);
+          return { data: { imported: true } };
+        } catch (err: unknown) {
+          return { error: err instanceof Error ? err.message : 'Failed to import settings' };
         }
       }
 

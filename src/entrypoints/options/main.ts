@@ -9,6 +9,7 @@ import '~/components/kimai-options';
 import '~/components/kimai-template-manager';
 import '~/components/kimai-profile-manager';
 import '~/components/kimai-pattern-manager';
+import '~/components/kimai-settings-io';
 import '~/components/kimai-debug-profile-editor';
 
 import { debugMode } from '~/lib/storage';
