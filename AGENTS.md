@@ -21,6 +21,15 @@ This repository is hosted on GitLab. **Always load the `gitlab-skill`** before p
 
 Load the skill first, then follow its instructions for the task at hand. No exceptions.
 
+## CI/CD Pipeline Trust
+
+The CI/CD pipeline for this project is mature and reliable. After pushing to `main` or merging an MR:
+
+- **Do not wait** for pipelines to complete before moving on. Trust the process.
+- The `auto-tag` job will create a version tag if `package.json` was bumped.
+- The tag pipeline handles building, signing, packaging, and releasing automatically.
+- Only investigate pipeline status if the user explicitly asks or if a previous push failed.
+
 ## Project Overview
 
 Cross-browser extension (Chrome + Firefox) for Kimai time-tracking. Built with WXT + Lit + TypeScript.
