@@ -145,6 +145,42 @@ export interface TimerTemplate {
 }
 
 // ---------------------------------------------------------------------------
+// Recent Tracking
+// ---------------------------------------------------------------------------
+
+/** How a tracking was started — used to filter recent trackings display. */
+export type TrackingOrigin = 'manual' | 'template' | 'issue';
+
+/**
+ * A recently completed timesheet entry, enriched with human-readable
+ * names and origin information.
+ *
+ * Stored in local storage to enable "quick re-start" from the widget
+ * and popup without re-selecting customer/project/activity.
+ */
+export interface RecentTracking {
+  /** Kimai project ID */
+  projectId: number;
+  /** Human-readable project name (for display only) */
+  projectName: string;
+  /** Kimai activity ID */
+  activityId: number;
+  /** Human-readable activity name (for display only) */
+  activityName: string;
+  /** Description used for the timesheet entry */
+  description: string;
+  /** Tags (comma-separated) used for the timesheet entry */
+  tags: string;
+  /** How this tracking was originally started */
+  origin: TrackingOrigin;
+  /** ISO-8601 timestamp of when this tracking was last used */
+  lastUsed: string;
+}
+
+/** Default maximum number of recent trackings to remember. */
+export const MAX_RECENT_TRACKINGS = 5;
+
+// ---------------------------------------------------------------------------
 // Pagination metadata (from response headers)
 // ---------------------------------------------------------------------------
 

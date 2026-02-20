@@ -232,4 +232,36 @@ describe('validateExportData', () => {
     data['anotherNewThing'] = 42;
     expect(validateExportData(data)).toBeNull();
   });
+
+  // ---------------------------------------------------------------------------
+  // Recent trackings (optional field)
+  // ---------------------------------------------------------------------------
+
+  it('should accept valid data with recentTrackings array', () => {
+    const data = makeValidExport() as unknown as Record<string, unknown>;
+    data['recentTrackings'] = [
+      {
+        projectId: 1,
+        projectName: 'Internal',
+        activityId: 2,
+        activityName: 'Meeting',
+        description: 'Stand-up',
+        tags: 'internal',
+        origin: 'manual',
+        lastUsed: '2026-02-20T10:00:00.000Z',
+      },
+    ];
+    expect(validateExportData(data)).toBeNull();
+  });
+
+  it('should accept valid data without recentTrackings (backward compat)', () => {
+    const data = makeValidExport();
+    expect(validateExportData(data)).toBeNull();
+  });
+
+  it('should reject recentTrackings when not an array', () => {
+    const data = makeValidExport() as unknown as Record<string, unknown>;
+    data['recentTrackings'] = 'not-an-array';
+    expect(validateExportData(data)).toContain('"recentTrackings"');
+  });
 });
