@@ -17,6 +17,7 @@ import type {
 } from '~/lib/api/types';
 import type { TrackingSettings, UrlPatternEntry } from '~/lib/patterns/types';
 import type { InstalledProfile, ProfileRegistryEntry } from '~/lib/profiles/types';
+import type { SettingsExportData } from '~/lib/storage/types';
 
 // ---------------------------------------------------------------------------
 // Message type discriminator
@@ -58,7 +59,9 @@ export type MessageType =
   | 'GetTimerTemplates'
   | 'SaveTimerTemplate'
   | 'DeleteTimerTemplate'
-  | 'StartTimerFromTemplate';
+  | 'StartTimerFromTemplate'
+  | 'ExportSettings'
+  | 'ImportSettings';
 
 // ---------------------------------------------------------------------------
 // Request messages (sent from content/popup to background)
@@ -268,6 +271,20 @@ export interface StartTimerFromTemplateMessage {
 }
 
 // ---------------------------------------------------------------------------
+// Settings export/import messages
+// ---------------------------------------------------------------------------
+
+export interface ExportSettingsMessage {
+  type: 'ExportSettings';
+}
+
+export interface ImportSettingsMessage {
+  type: 'ImportSettings';
+  /** The full settings export data to restore. */
+  data: SettingsExportData;
+}
+
+// ---------------------------------------------------------------------------
 // Union of all request messages
 // ---------------------------------------------------------------------------
 
@@ -307,7 +324,9 @@ export type BackgroundMessage =
   | GetTimerTemplatesMessage
   | SaveTimerTemplateMessage
   | DeleteTimerTemplateMessage
-  | StartTimerFromTemplateMessage;
+  | StartTimerFromTemplateMessage
+  | ExportSettingsMessage
+  | ImportSettingsMessage;
 
 // ---------------------------------------------------------------------------
 // Response types (returned from background to caller)
@@ -350,6 +369,8 @@ export type MessageResponseMap = {
   SaveTimerTemplate: ApiResult<TimerTemplate[]>;
   DeleteTimerTemplate: ApiResult<{ deleted: boolean }>;
   StartTimerFromTemplate: ApiResult<TimesheetEntry>;
+  ExportSettings: ApiResult<SettingsExportData>;
+  ImportSettings: ApiResult<{ imported: boolean }>;
 };
 
 // ---------------------------------------------------------------------------

@@ -1739,3 +1739,82 @@ frequent.
 2. `wxt.config.ts`: restored `update_url` pointing to `updates.json`
 3. `package.json`: bump version to 0.1.23
 4. Listed AMO work preserved on `feat/listed-amo-distribution` branch
+
+---
+
+## 2026-02-20 — Close Issue #9: Permission Clarification
+
+### Action
+
+Updated issue #9 with a summary of the `data_collection_permissions` correction
+(commit `6552b13`: changed from `['authenticationInfo']` to `['none']`) and the
+current full permission table. Closed the issue as complete — all permissions are
+now accurately documented and implemented.
+
+## 2026-02-20 — Issue #14: Import and Export Settings
+
+### Requirements (from issue)
+
+- Export all settings to a file (Kimai URL, profiles, domains, URL patterns,
+  timer templates).
+- **Exclude** the API token from exports (security).
+- Auto-export every time something changes (if user configured an export
+  directory).
+- Manual export via button.
+- Manual import via button; preserve existing API token on import.
+
+### Design Decisions
+
+1. **Auto-export not implemented.** Browser extensions cannot write to arbitrary
+   filesystem directories. The WebExtension `downloads` API could download to the
+   browser's default download folder on every change, but this would require an
+   additional `downloads` permission and produce many files. User confirmed:
+   manual export/import only.
+
+2. **Export format: JSON** with a versioned `SettingsExportData` schema
+   (`exportVersion: 1`). JSON is human-readable, easily validated, and natively
+   supported by `JSON.parse()`/`JSON.stringify()`.
+
+3. **What is exported:**
+   - `kimaiBaseUrl`, `profileRepositoryUrl` — connection settings
+   - `widgetVisible`, `debugMode` — UI preferences
+   - `timerTemplates` — quick-start timer presets
+   - `installedProfiles` — platform profiles with custom domains and enable state
+   - `urlPatterns` — remembered customer/project/activity per URL
+   - `lastUsedTags` — most recently used tag list
+   - `debugProfileYaml`, `debugMatchDomain` — debug profile config
+
+   **Not exported:** `kimaiApiToken` (security), cached customers/projects/
+   activities (transient runtime data), `activeTimesheet` (runtime state).
+
+4. **Import behaviour:** Overwrites all settings **except** the API token. The
+   background handler restores each storage key individually. A confirmation
+   dialog shows the backup date and content summary before proceeding.
+
+5. **Validation:** A dedicated `validateExportData()` function in
+   `src/lib/storage/validation.ts` performs structural validation of the JSON
+   before import: checks `exportVersion`, required keys, and type of each field.
+   34 unit tests cover all validation paths.
+
+6. **UI:** New `<kimai-settings-io>` component placed on the options page between
+   the pattern manager and debug profile editor. Two buttons: "Export Settings"
+   (triggers JSON download) and "Import Settings" (opens file picker). Status
+   messages for success/error feedback.
+
+### Files Changed
+
+- `src/lib/storage/types.ts` — **new** — `SettingsExportData` interface
+- `src/lib/storage/validation.ts` — **new** — `validateExportData()` function
+- `src/lib/messages.ts` — added `ExportSettings` + `ImportSettings` messages
+- `src/entrypoints/background.ts` — handlers for export (gather all settings)
+  and import (restore all settings except API token)
+- `src/components/kimai-settings-io.ts` — **new** — export/import UI component
+- `src/entrypoints/options/index.html` — added `<kimai-settings-io>` element
+- `src/entrypoints/options/main.ts` — import for the new component
+- `tests/unit/storage/settings-io.test.ts` — **new** — 34 tests for validation
+
+### Verification
+
+- `tsc --noEmit` passes (zero errors).
+- All 185 tests pass (34 new + 151 existing).
+- ESLint clean (zero warnings/errors).

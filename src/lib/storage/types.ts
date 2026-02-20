@@ -1,0 +1,43 @@
+/**
+ * Type definitions for settings export/import.
+ *
+ * The export file contains every user-configurable setting **except** the
+ * API token (security). Cached runtime data (customers, projects, activities,
+ * active timesheet) is also omitted — it is transient and will be re-fetched.
+ */
+
+import type { TimerTemplate } from '~/lib/api/types';
+import type { UrlPatternEntry } from '~/lib/patterns/types';
+import type { InstalledProfile } from '~/lib/profiles/types';
+
+/**
+ * Shape of the JSON file produced by the settings export feature.
+ *
+ * The `exportVersion` field allows future migrations if the schema changes.
+ */
+export interface SettingsExportData {
+  /** Schema marker so we can detect the file format and version. */
+  exportVersion: 1;
+  /** ISO-8601 timestamp of when the export was created. */
+  exportedAt: string;
+  /** Kimai instance base URL. */
+  kimaiBaseUrl: string;
+  /** Profile repository URL. */
+  profileRepositoryUrl: string;
+  /** Whether the floating widget is shown. */
+  widgetVisible: boolean;
+  /** Debug mode on/off. */
+  debugMode: boolean;
+  /** Timer templates (quick-start presets). */
+  timerTemplates: TimerTemplate[];
+  /** Installed platform profiles (definitions + user config). */
+  installedProfiles: InstalledProfile[];
+  /** URL pattern tracking entries. */
+  urlPatterns: UrlPatternEntry[];
+  /** Last-used tags. */
+  lastUsedTags: string[];
+  /** Raw YAML content of the debug profile. */
+  debugProfileYaml: string;
+  /** Debug match domain. */
+  debugMatchDomain: string;
+}
