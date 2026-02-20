@@ -6,13 +6,15 @@
 #   build   — WXT builds for Chrome and Firefox (every push/MR)
 #   tag     — Auto-create a vX.Y.Z tag when package.json version changes (main only)
 #   package — Create distributable .zip files (tags only: v*)
-#   publish — Submit Firefox extension to AMO (listed) for signing (tags only: v*)
-#   release — Create GitLab release + upload .xpi to Package Registry (tags only: v*)
+#   publish — Sign Firefox extension (unlisted) via AMO (tags only: v*)
+#   release — Create GitLab release + upload .xpi to Package Registry + update
+#             updates.json on main (tags only: v*)
 #
 # Required CI/CD variables (Settings > CI/CD > Variables, masked + protected):
 #   GITLAB_ACCESS_TOKEN  — GitLab personal access token (api scope) for auto-tag
-#   AMO_API_KEY          — Firefox AMO JWT issuer (for listed signing)
-#   AMO_API_SECRET       — Firefox AMO JWT secret (for listed signing)
+#                          and committing updates.json back to main
+#   AMO_API_KEY          — Firefox AMO JWT issuer (for unlisted signing)
+#   AMO_API_SECRET       — Firefox AMO JWT secret (for unlisted signing)
 #
 # Optional CI/CD variables (for future Chrome Web Store publishing):
 #   CWS_CLIENT_ID       — Google OAuth2 client ID
@@ -194,17 +196,8 @@ publish:chrome:
       --client-secret ${CWS_CLIENT_SECRET}
       --refresh-token ${CWS_REFRESH_TOKEN}
 
-# Submits the Firefox extension to AMO as a listed add-on.
-# AMO signs the .xpi and makes it publicly available on addons.mozilla.org.
-#
-# Listed submissions go through AMO review which can take minutes to hours.
-# web-ext sign polls the AMO API waiting for approval; if it times out, the
-# submission has still succeeded — the extension is in AMO's review queue.
-# We treat approval timeout as success and let gitlab-release proceed without
-# the signed .xpi (users install from AMO directly).
-#
-# Retry is disabled to avoid resubmitting the same version (fails with
-# "Version already exists" on AMO).
+# Signs the Firefox extension as unlisted via AMO and produces a downloadable .xpi.
+# The signed .xpi is used by the update-manifest and gitlab-release jobs.
 publish:firefox:
   stage: publish
   rules:
@@ -212,60 +205,32 @@ publish:firefox:
   needs:
     - job: build:firefox
       artifacts: true
-  timeout: 20m
-  retry: 0
   script:
     - VERSION="${CI_COMMIT_TAG#v}"
-    - echo "Submitting Firefox extension v${VERSION} to AMO (listed)..."
-    # web-ext sign --channel=listed submits to AMO for public listing.
-    # The signed .xpi is written to web-ext-artifacts/ if approved in time.
-    # --timeout controls how long web-ext waits for AMO approval (in ms).
-    # We capture stderr to detect approval timeout vs real errors.
-    - |
-      set +e
-      OUTPUT=$(npx web-ext sign \
-        --source-dir .output/firefox-mv3/ \
-        --artifacts-dir web-ext-artifacts/ \
-        --api-key ${AMO_API_KEY} \
-        --api-secret ${AMO_API_SECRET} \
-        --channel listed \
-        --timeout 900000 2>&1)
-      EXIT_CODE=$?
-      echo "$OUTPUT"
-      set -e
-    - |
-      if [ $EXIT_CODE -eq 0 ]; then
-        echo "AMO approved the extension within the timeout period."
-        # Rename signed .xpi to predictable filename for downstream jobs.
-        mv web-ext-artifacts/*.xpi kimai-bp-firefox-${CI_COMMIT_TAG}.xpi
-        ls -lh kimai-bp-firefox-${CI_COMMIT_TAG}.xpi
-      elif echo "$OUTPUT" | grep -q "Approval: timeout exceeded"; then
-        echo ""
-        echo "=================================================="
-        echo "AMO submission succeeded but approval is still pending."
-        echo "The extension is in AMO's review queue and will appear"
-        echo "on addons.mozilla.org once approved."
-        echo "Treating this as success — no signed .xpi artifact."
-        echo "=================================================="
-      else
-        echo ""
-        echo "ERROR: web-ext sign failed with a non-timeout error."
-        exit 1
-      fi
+    - echo "Signing Firefox extension v${VERSION} (unlisted)..."
+    # web-ext sign --channel=unlisted submits to AMO for signing without public listing.
+    # The signed .xpi is written to web-ext-artifacts/.
+    - npx web-ext sign
+      --source-dir .output/firefox-mv3/
+      --artifacts-dir web-ext-artifacts/
+      --api-key ${AMO_API_KEY}
+      --api-secret ${AMO_API_SECRET}
+      --channel unlisted
+    # Rename the signed .xpi to a predictable filename for downstream jobs.
+    - mv web-ext-artifacts/*.xpi kimai-bp-firefox-${CI_COMMIT_TAG}.xpi
+    - ls -lh kimai-bp-firefox-${CI_COMMIT_TAG}.xpi
   artifacts:
     paths:
       - 'kimai-bp-firefox-*.xpi'
     expire_in: 4 weeks
-    when: on_success
 
 # ─── RELEASE STAGE (tags only) ──────────────────────────────────────────────
-# Creates GitLab release with asset links. The primary Firefox distribution
-# channel is AMO (listed); the signed .xpi is an optional bonus if AMO approved
-# the extension within the pipeline timeout.
+# Creates GitLab release, uploads .xpi to Package Registry, updates updates.json.
+# Runs after the publish stage so the signed .xpi is available.
 
 # gitlab-release:
-#   1. If signed .xpi exists: uploads it to Package Registry for direct download
-#   2. Creates the GitLab release with asset links (Chrome zip always, .xpi only if available)
+#   1. Uploads signed .xpi to the Package Registry (so the URL is live)
+#   2. Creates the GitLab release with asset links
 # Uses curl + GITLAB_ACCESS_TOKEN for API calls and CI_JOB_TOKEN for packages.
 gitlab-release:
   stage: release
@@ -277,92 +242,63 @@ gitlab-release:
       artifacts: true
     - job: publish:firefox
       artifacts: true
-      optional: true
   before_script: []
   cache: []
   script:
     - apk add --no-cache curl jq > /dev/null
     - VERSION="${CI_COMMIT_TAG#v}"
     - XPI_FILE="kimai-bp-firefox-${CI_COMMIT_TAG}.xpi"
-    - HAS_XPI="false"
-    # Upload the signed .xpi to Package Registry if it exists (AMO approved in time).
     - |
-      if [ -f "${XPI_FILE}" ]; then
-        HAS_XPI="true"
-        echo "Signed .xpi found — uploading to Package Registry..."
-        UPLOAD_URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/kimai-bp-firefox/${VERSION}/${XPI_FILE}"
-        curl --fail --silent --show-error \
-          --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
-          --upload-file "${XPI_FILE}" \
-          "${UPLOAD_URL}"
-        echo ""
-        echo "Uploaded to: ${UPLOAD_URL}"
-      else
-        echo "No signed .xpi found (AMO approval still pending)."
-        echo "Release will be created without direct .xpi download link."
-      fi
+      # Upload the signed .xpi to the Package Registry BEFORE creating the release,
+      # so the download link is valid from the moment the release is published.
+      echo "Uploading ${XPI_FILE} to Generic Package Registry..."
+      UPLOAD_URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/kimai-bp-firefox/${VERSION}/${XPI_FILE}"
+      curl --fail --silent --show-error \
+        --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+        --upload-file "${XPI_FILE}" \
+        "${UPLOAD_URL}"
+      echo ""
+      echo "Uploaded to: ${UPLOAD_URL}"
+    # Use the API URL for the .xpi download — the web UI package URL
+    # (/-/packages/...) requires authentication even on public projects,
+    # but the API endpoint (/api/v4/projects/:id/packages/...) is public.
+    - FIREFOX_XPI_URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/kimai-bp-firefox/${VERSION}/kimai-bp-firefox-${CI_COMMIT_TAG}.xpi"
     - CHROME_ZIP_URL="${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/kimai-bp-chrome-${CI_COMMIT_TAG}.zip?job=package"
     - FIREFOX_ZIP_URL="${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/kimai-bp-firefox-${CI_COMMIT_TAG}.zip?job=package"
-    # Build asset links array — always include Chrome zip and Firefox unsigned zip;
-    # only include signed .xpi link if the file was uploaded.
     - |
-      if [ "$HAS_XPI" = "true" ]; then
-        FIREFOX_XPI_URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/kimai-bp-firefox/${VERSION}/${XPI_FILE}"
-        DESCRIPTION="Release ${CI_COMMIT_TAG} of the Kimai Time Tracker browser extension.
+      DESCRIPTION="Release ${CI_COMMIT_TAG} of the Kimai Time Tracker browser extension.
 
       ## Firefox Installation (recommended)
 
-      Install from [Firefox Add-ons (AMO)](https://addons.mozilla.org/firefox/addon/kimai-time-tracker/).
-      Updates are delivered automatically by Firefox.
+      Download the signed .xpi file below. Firefox will prompt you to install
+      the extension. Future updates are delivered automatically.
 
-      Alternatively, download the signed .xpi file below for manual installation.
+      **First install:** Open the .xpi link below, or drag the downloaded file
+      onto a Firefox window. Accept the permissions prompt.
 
       ## Chrome Installation
 
       Load the Chrome zip as an unpacked extension via chrome://extensions
       (enable Developer mode first)."
-
-        ASSETS=$(jq -n \
-          --arg xpi_url "${FIREFOX_XPI_URL}" \
-          --arg chrome_url "${CHROME_ZIP_URL}" \
-          --arg ffzip_url "${FIREFOX_ZIP_URL}" \
-          '[
-            { name: "Firefox extension (signed .xpi)", url: $xpi_url, link_type: "package" },
-            { name: "Chrome extension (zip)", url: $chrome_url, link_type: "package" },
-            { name: "Firefox extension (unsigned zip)", url: $ffzip_url, link_type: "other" }
-          ]')
-      else
-        DESCRIPTION="Release ${CI_COMMIT_TAG} of the Kimai Time Tracker browser extension.
-
-      ## Firefox Installation (recommended)
-
-      Install from [Firefox Add-ons (AMO)](https://addons.mozilla.org/firefox/addon/kimai-time-tracker/).
-      Updates are delivered automatically by Firefox.
-
-      ## Chrome Installation
-
-      Load the Chrome zip as an unpacked extension via chrome://extensions
-      (enable Developer mode first)."
-
-        ASSETS=$(jq -n \
-          --arg chrome_url "${CHROME_ZIP_URL}" \
-          --arg ffzip_url "${FIREFOX_ZIP_URL}" \
-          '[
-            { name: "Chrome extension (zip)", url: $chrome_url, link_type: "package" },
-            { name: "Firefox extension (unsigned zip)", url: $ffzip_url, link_type: "other" }
-          ]')
-      fi
     - |
       jq -n \
         --arg tag "${CI_COMMIT_TAG}" \
         --arg name "Kimai Time Tracker ${CI_COMMIT_TAG}" \
         --arg desc "${DESCRIPTION}" \
-        --argjson assets "${ASSETS}" \
+        --arg xpi_url "${FIREFOX_XPI_URL}" \
+        --arg chrome_url "${CHROME_ZIP_URL}" \
+        --arg ffzip_url "${FIREFOX_ZIP_URL}" \
         '{
           tag_name: $tag,
           name: $name,
           description: $desc,
-          assets: { links: $assets }
+          assets: {
+            links: [
+              { name: "Firefox extension (signed .xpi)", url: $xpi_url, link_type: "package" },
+              { name: "Chrome extension (zip)", url: $chrome_url, link_type: "package" },
+              { name: "Firefox extension (unsigned zip)", url: $ffzip_url, link_type: "other" }
+            ]
+          }
         }' > release-payload.json
     - |
       echo "Creating GitLab release for ${CI_COMMIT_TAG}..."
@@ -375,15 +311,7 @@ gitlab-release:
       if [ "$HTTP_CODE" = "201" ]; then
         echo "Release created successfully."
       elif [ "$HTTP_CODE" = "409" ]; then
-        echo "Release already exists — updating description and asset links."
-        # Update the release description
-        curl --silent --output /dev/null \
-          --request PUT \
-          --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
-          --header "Content-Type: application/json" \
-          --data "$(jq -n --arg desc "${DESCRIPTION}" '{description: $desc}')" \
-          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases/${CI_COMMIT_TAG}"
-        # Replace asset links
+        echo "Release already exists — updating asset links."
         RELEASE_LINKS=$(curl --silent \
           --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
           "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases/${CI_COMMIT_TAG}/assets/links")
@@ -392,7 +320,9 @@ gitlab-release:
             --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
             "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases/${CI_COMMIT_TAG}/assets/links/${LINK_ID}"
         done
-        echo "$ASSETS" | jq -c '.[]' | while read LINK; do
+        for LINK in '{"name":"Firefox extension (signed .xpi)","url":"'"${FIREFOX_XPI_URL}"'","link_type":"package"}' \
+                     '{"name":"Chrome extension (zip)","url":"'"${CHROME_ZIP_URL}"'","link_type":"package"}' \
+                     '{"name":"Firefox extension (unsigned zip)","url":"'"${FIREFOX_ZIP_URL}"'","link_type":"other"}'; do
           curl --silent \
             --request POST \
             --header "PRIVATE-TOKEN: ${GITLAB_ACCESS_TOKEN}" \
@@ -400,9 +330,62 @@ gitlab-release:
             --data "${LINK}" \
             "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases/${CI_COMMIT_TAG}/assets/links" > /dev/null
         done
-        echo "Release updated."
+        echo "Asset links updated."
       else
         echo "ERROR: Failed to create release (HTTP ${HTTP_CODE}):"
         cat response.json | jq .
         exit 1
       fi
+
+# Updates updates.json on main so Firefox clients discover new versions.
+# Uses CI_JOB_TOKEN to git-push directly to main. This requires the
+# "Allow Git push requests to the repository" setting enabled under
+# Settings > CI/CD > Job token permissions. Pushes via CI_JOB_TOKEN
+# do not trigger new pipelines (by design), so no infinite loop risk.
+update-manifest:
+  stage: release
+  image: alpine:3.21
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/
+  needs:
+    - job: publish:firefox
+      artifacts: false
+    - job: gitlab-release
+      artifacts: false
+  before_script: []
+  cache: []
+  retry: 0
+  script:
+    - apk add --no-cache git jq > /dev/null
+    - VERSION="${CI_COMMIT_TAG#v}"
+    - XPI_FILE="kimai-bp-firefox-${CI_COMMIT_TAG}.xpi"
+    - XPI_URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/kimai-bp-firefox/${VERSION}/${XPI_FILE}"
+    - |
+      # Clone the repo, update updates.json, push to main.
+      echo "Cloning repository..."
+      git clone --depth 1 --branch main \
+        "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git" \
+        repo
+      cd repo
+
+      echo "Current updates.json:"
+      jq . updates.json
+
+      echo "Adding version ${VERSION}..."
+      jq --arg version "${VERSION}" --arg url "${XPI_URL}" \
+        '.addons["kimai-bp@lakedrops.com"].updates += [{version: $version, update_link: $url}]' \
+        updates.json > updates-new.json
+      mv updates-new.json updates.json
+      echo "Updated updates.json:"
+      jq . updates.json
+
+      git config user.email "ci@${CI_SERVER_HOST}"
+      git config user.name "GitLab CI"
+      git add updates.json
+      if git diff --cached --quiet; then
+        echo "No changes to updates.json — version already present."
+        exit 0
+      fi
+      git commit -m "chore: update updates.json for ${CI_COMMIT_TAG}"
+      git push origin main
+      echo "updates.json pushed to main."

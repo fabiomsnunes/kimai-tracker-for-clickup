@@ -1695,3 +1695,47 @@ For `gitlab-release`:
    for `publish:firefox`; added conditional logic for `.xpi` upload and asset
    links; improved 409 handler to update description and use dynamic asset array
 3. `package.json`: bump version to 0.1.22 for pipeline verification
+
+### Result
+
+v0.1.22 pipeline succeeded: the approval timeout handler worked correctly. AMO
+approval was still pending, so the release was created without the `.xpi` link.
+However, this confirmed the fundamental problem: AMO listed review is too slow
+for frequent releases.
+
+---
+
+## 2026-02-20 — Revert to unlisted AMO distribution
+
+### Problem
+
+AMO listed submissions require human review, which takes far longer than the CI
+pipeline timeout (observed 15+ minutes with no approval). During active
+development with frequent releases, this is impractical:
+
+- Every release requires waiting for AMO approval before users see it
+- The signed `.xpi` is not available until approval completes
+- The pipeline "works" but the extension update is delayed indefinitely
+
+### Decision
+
+**Revert to unlisted (`--channel=unlisted`) distribution.** Unlisted signing
+is automatic (no human review), so the signed `.xpi` is available immediately
+in the pipeline. The self-distribution infrastructure (`updates.json`,
+`update-manifest` job, `update_url` in manifest) was proven working in v0.1.19
+and earlier.
+
+The listed AMO work is preserved on `feat/listed-amo-distribution` branch for
+future re-activation when the extension is more stable and releases less
+frequent.
+
+### Changes
+
+1. `.gitlab-ci.yml`: restored to the v0.1.19 unlisted configuration
+   - `publish:firefox` uses `--channel unlisted` again
+   - `gitlab-release` back to requiring `.xpi` artifact (always available with unlisted)
+   - `update-manifest` job restored (pushes to `updates.json` on main)
+   - Pipeline header comments updated
+2. `wxt.config.ts`: restored `update_url` pointing to `updates.json`
+3. `package.json`: bump version to 0.1.23
+4. Listed AMO work preserved on `feat/listed-amo-distribution` branch
