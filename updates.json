@@ -41,6 +41,10 @@
         {
           "version": "0.1.24",
           "update_link": "https://gitlab.lakedrops.com/api/v4/projects/754/packages/generic/kimai-bp-firefox/0.1.24/kimai-bp-firefox-v0.1.24.xpi"
+        },
+        {
+          "version": "0.1.25",
+          "update_link": "https://gitlab.lakedrops.com/api/v4/projects/754/packages/generic/kimai-bp-firefox/0.1.25/kimai-bp-firefox-v0.1.25.xpi"
         }
       ]
     }
