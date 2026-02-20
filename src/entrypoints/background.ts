@@ -10,6 +10,8 @@ import { findMatchingPattern, getSavePattern, savePatternSettings } from '~/lib/
 import * as profiles from '~/lib/profiles/manager';
 import {
   activeTimesheet,
+  cachedActivities,
+  cachedProjects,
   debugMatchDomain,
   debugMode,
   debugProfileYaml,
@@ -17,18 +19,28 @@ import {
   kimaiBaseUrl,
   lastUsedTags,
   profileRepositoryUrl,
+  recentTrackings,
   timerTemplates,
   urlPatterns,
   widgetVisible,
 } from '~/lib/storage';
 
 import type { BackgroundMessage, MessageResponseMap } from '~/lib/messages';
+import type { RecentTracking, TrackingOrigin } from '~/lib/api/types';
+import { MAX_RECENT_TRACKINGS } from '~/lib/api/types';
 import type { SettingsExportData } from '~/lib/storage/types';
 
 const LOG_PREFIX = '[kimai-bp:background]';
 
 export default defineBackground(() => {
   console.log(`${LOG_PREFIX} Service worker started`);
+
+  /**
+   * Tracks the origin of the currently active timer so we can record it
+   * as a {@link RecentTracking} when the timer is stopped.
+   * Reset to `null` after each stop.
+   */
+  let activeTimerOrigin: TrackingOrigin | null = null;
 
   // -------------------------------------------------------------------------
   // Message handler
@@ -51,6 +63,85 @@ export default defineBackground(() => {
       return true;
     },
   );
+
+  /**
+   * Records a completed timesheet entry as a recent tracking.
+   *
+   * Resolves project/activity names from cached data. Deduplicates by
+   * project+activity+description combo (updates `lastUsed` if existing).
+   * Caps the list at {@link MAX_RECENT_TRACKINGS}.
+   */
+  async function recordRecentTracking(
+    entry: { project: number; activity: number; description: string | null; tags: string[] },
+    origin: TrackingOrigin,
+  ): Promise<void> {
+    try {
+      // Resolve human-readable names from cached data
+      const projects = await cachedProjects.getValue();
+      const activities = await cachedActivities.getValue();
+
+      const project = projects.find((p) => p.id === entry.project);
+      const activity = activities.find((a) => a.id === entry.activity);
+
+      const tracking: RecentTracking = {
+        projectId: entry.project,
+        projectName: project?.name ?? `Project #${entry.project}`,
+        activityId: entry.activity,
+        activityName: activity?.name ?? `Activity #${entry.activity}`,
+        description: entry.description ?? '',
+        tags: entry.tags.join(','),
+        origin,
+        lastUsed: new Date().toISOString(),
+      };
+
+      const existing = await recentTrackings.getValue();
+
+      // Deduplicate: same project + activity + description = same tracking
+      const dedupeKey = (t: RecentTracking): string =>
+        `${t.projectId}:${t.activityId}:${t.description}`;
+      const key = dedupeKey(tracking);
+      const filtered = existing.filter((t) => dedupeKey(t) !== key);
+
+      // Prepend new entry (most recent first), cap at max
+      const updated = [tracking, ...filtered].slice(0, MAX_RECENT_TRACKINGS);
+      await recentTrackings.setValue(updated);
+
+      console.log(
+        `${LOG_PREFIX} Recorded recent tracking: ${tracking.projectName} / ${tracking.activityName} (${origin})`,
+      );
+    } catch (err: unknown) {
+      console.error(
+        `${LOG_PREFIX} Failed to record recent tracking:`,
+        err instanceof Error ? err.message : err,
+      );
+    }
+  }
+
+  /**
+   * Returns recent trackings filtered to exclude those started via issue
+   * widgets and those that duplicate a template (same project + activity +
+   * description).
+   */
+  async function getFilteredRecentTrackings(): Promise<RecentTracking[]> {
+    const all = await recentTrackings.getValue();
+    const templates = await timerTemplates.getValue();
+
+    return all.filter((tracking) => {
+      // Exclude issue-originated trackings
+      if (tracking.origin === 'issue') return false;
+
+      // Exclude trackings that match a template (same project + activity + description)
+      const matchesTemplate = templates.some(
+        (tpl) =>
+          tpl.projectId === tracking.projectId &&
+          tpl.activityId === tracking.activityId &&
+          (tpl.description ?? '') === tracking.description,
+      );
+      if (matchesTemplate) return false;
+
+      return true;
+    });
+  }
 
   async function handleMessage(
     message: BackgroundMessage,
@@ -80,6 +171,7 @@ export default defineBackground(() => {
         const result = await api.startTimesheet(message.data);
         if (result.data) {
           await activeTimesheet.setValue(result.data);
+          activeTimerOrigin = 'manual';
           // Remember the tags used for next time (popup/widget path)
           await lastUsedTags.setValue(message.data.tags ? message.data.tags.split(',') : []);
         }
@@ -87,9 +179,16 @@ export default defineBackground(() => {
       }
 
       case 'StopTimer': {
+        // Capture origin before clearing it
+        const stoppedOrigin = activeTimerOrigin ?? 'manual';
+
         const result = await api.stopTimesheet(message.id);
         if (result.data) {
           await activeTimesheet.setValue(null);
+          activeTimerOrigin = null;
+
+          // Record as a recent tracking
+          await recordRecentTracking(result.data, stoppedOrigin);
         }
         return result;
       }
@@ -98,6 +197,7 @@ export default defineBackground(() => {
         const result = await api.restartTimesheet(message.id);
         if (result.data) {
           await activeTimesheet.setValue(result.data);
+          activeTimerOrigin = 'manual';
         }
         return result;
       }
@@ -297,6 +397,7 @@ export default defineBackground(() => {
 
         if (startResult.data) {
           await activeTimesheet.setValue(startResult.data);
+          activeTimerOrigin = 'issue';
 
           // Save the URL pattern for future use
           const pattern = getSavePattern(message.pageUrl);
@@ -425,6 +526,7 @@ export default defineBackground(() => {
 
           if (startResult.data) {
             await activeTimesheet.setValue(startResult.data);
+            activeTimerOrigin = 'template';
             if (template.tags) {
               await lastUsedTags.setValue(template.tags.split(',').map((t) => t.trim()));
             }
@@ -437,6 +539,59 @@ export default defineBackground(() => {
         } catch (err: unknown) {
           return {
             error: err instanceof Error ? err.message : 'Failed to start timer from template',
+          };
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // Recent trackings
+      // -----------------------------------------------------------------------
+
+      case 'GetRecentTrackings':
+        try {
+          const filtered = await getFilteredRecentTrackings();
+          return { data: filtered };
+        } catch (err: unknown) {
+          return {
+            error: err instanceof Error ? err.message : 'Failed to get recent trackings',
+          };
+        }
+
+      case 'StartTimerFromRecent': {
+        try {
+          const filtered = await getFilteredRecentTrackings();
+          const tracking = filtered[message.index];
+          if (!tracking) {
+            return { error: `Recent tracking not found at index ${message.index}` };
+          }
+
+          const now = new Date();
+          const begin = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}T${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+
+          const startResult = await api.startTimesheet({
+            begin,
+            project: tracking.projectId,
+            activity: tracking.activityId,
+            description: tracking.description || undefined,
+            tags: tracking.tags || undefined,
+          });
+
+          if (startResult.data) {
+            await activeTimesheet.setValue(startResult.data);
+            activeTimerOrigin = 'manual';
+            if (tracking.tags) {
+              await lastUsedTags.setValue(tracking.tags.split(',').map((t) => t.trim()));
+            }
+            console.log(
+              `${LOG_PREFIX} Started timer from recent: ${tracking.projectName} / ${tracking.activityName}`,
+            );
+          }
+
+          return startResult;
+        } catch (err: unknown) {
+          return {
+            error:
+              err instanceof Error ? err.message : 'Failed to start timer from recent tracking',
           };
         }
       }
@@ -460,6 +615,7 @@ export default defineBackground(() => {
             lastUsedTags: await lastUsedTags.getValue(),
             debugProfileYaml: await debugProfileYaml.getValue(),
             debugMatchDomain: await debugMatchDomain.getValue(),
+            recentTrackings: await recentTrackings.getValue(),
           };
           console.log(`${LOG_PREFIX} Settings exported at ${exportData.exportedAt}`);
           return { data: exportData };
@@ -487,6 +643,9 @@ export default defineBackground(() => {
           await lastUsedTags.setValue(data.lastUsedTags);
           await debugProfileYaml.setValue(data.debugProfileYaml);
           await debugMatchDomain.setValue(data.debugMatchDomain);
+          if (data.recentTrackings) {
+            await recentTrackings.setValue(data.recentTrackings);
+          }
 
           console.log(`${LOG_PREFIX} Settings imported (exported at ${data.exportedAt})`);
           return { data: { imported: true } };

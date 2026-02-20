@@ -6,7 +6,7 @@
  * active timesheet) is also omitted — it is transient and will be re-fetched.
  */
 
-import type { TimerTemplate } from '~/lib/api/types';
+import type { TimerTemplate, RecentTracking } from '~/lib/api/types';
 import type { UrlPatternEntry } from '~/lib/patterns/types';
 import type { InstalledProfile } from '~/lib/profiles/types';
 
@@ -40,4 +40,6 @@ export interface SettingsExportData {
   debugProfileYaml: string;
   /** Debug match domain. */
   debugMatchDomain: string;
+  /** Recent trackings for quick re-start (optional for backward compatibility). */
+  recentTrackings?: RecentTracking[];
 }

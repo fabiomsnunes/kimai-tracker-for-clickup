@@ -42,6 +42,7 @@ import {
   urlPatterns,
   lastUsedTags,
   timerTemplates,
+  recentTrackings,
 } from '~/lib/storage';
 
 describe('Storage definitions', () => {
@@ -118,6 +119,11 @@ describe('Storage definitions', () => {
 
   it('should define timerTemplates with empty array default', async () => {
     const value = await timerTemplates.getValue();
+    expect(value).toEqual([]);
+  });
+
+  it('should define recentTrackings with empty array default', async () => {
+    const value = await recentTrackings.getValue();
     expect(value).toEqual([]);
   });
 });

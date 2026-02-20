@@ -7,7 +7,14 @@
 
 import { storage } from '@wxt-dev/storage';
 
-import type { TimesheetEntry, Customer, Project, Activity, TimerTemplate } from '~/lib/api/types';
+import type {
+  TimesheetEntry,
+  Customer,
+  Project,
+  Activity,
+  TimerTemplate,
+  RecentTracking,
+} from '~/lib/api/types';
 import type { UrlPatternEntry } from '~/lib/patterns/types';
 import type { InstalledProfile } from '~/lib/profiles/types';
 
@@ -130,6 +137,21 @@ export const lastUsedTags = storage.defineItem<string[]>('local:lastUsedTags', {
  * the toolbar widget. Synced across devices via browser.storage.sync.
  */
 export const timerTemplates = storage.defineItem<TimerTemplate[]>('sync:timerTemplates', {
+  defaultValue: [],
+});
+
+// ---------------------------------------------------------------------------
+// Recent trackings (persisted in browser.storage.local)
+// ---------------------------------------------------------------------------
+
+/**
+ * Recently completed trackings for quick re-start.
+ *
+ * Entries are added when a timer is stopped. Trackings started via issue
+ * widgets or that duplicate a template are filtered out at display time.
+ * Capped at {@link MAX_RECENT_TRACKINGS} entries.
+ */
+export const recentTrackings = storage.defineItem<RecentTracking[]>('local:recentTrackings', {
   defaultValue: [],
 });
 

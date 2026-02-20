@@ -13,6 +13,7 @@ import type {
   Tag,
   TimesheetCreateRequest,
   TimerTemplate,
+  RecentTracking,
   ApiResult,
 } from '~/lib/api/types';
 import type { TrackingSettings, UrlPatternEntry } from '~/lib/patterns/types';
@@ -60,6 +61,8 @@ export type MessageType =
   | 'SaveTimerTemplate'
   | 'DeleteTimerTemplate'
   | 'StartTimerFromTemplate'
+  | 'GetRecentTrackings'
+  | 'StartTimerFromRecent'
   | 'ExportSettings'
   | 'ImportSettings';
 
@@ -271,6 +274,20 @@ export interface StartTimerFromTemplateMessage {
 }
 
 // ---------------------------------------------------------------------------
+// Recent trackings messages
+// ---------------------------------------------------------------------------
+
+export interface GetRecentTrackingsMessage {
+  type: 'GetRecentTrackings';
+}
+
+export interface StartTimerFromRecentMessage {
+  type: 'StartTimerFromRecent';
+  /** Index into the filtered recent trackings list. */
+  index: number;
+}
+
+// ---------------------------------------------------------------------------
 // Settings export/import messages
 // ---------------------------------------------------------------------------
 
@@ -325,6 +342,8 @@ export type BackgroundMessage =
   | SaveTimerTemplateMessage
   | DeleteTimerTemplateMessage
   | StartTimerFromTemplateMessage
+  | GetRecentTrackingsMessage
+  | StartTimerFromRecentMessage
   | ExportSettingsMessage
   | ImportSettingsMessage;
 
@@ -369,6 +388,8 @@ export type MessageResponseMap = {
   SaveTimerTemplate: ApiResult<TimerTemplate[]>;
   DeleteTimerTemplate: ApiResult<{ deleted: boolean }>;
   StartTimerFromTemplate: ApiResult<TimesheetEntry>;
+  GetRecentTrackings: ApiResult<RecentTracking[]>;
+  StartTimerFromRecent: ApiResult<TimesheetEntry>;
   ExportSettings: ApiResult<SettingsExportData>;
   ImportSettings: ApiResult<{ imported: boolean }>;
 };

@@ -1818,3 +1818,149 @@ now accurately documented and implemented.
 - `tsc --noEmit` passes (zero errors).
 - All 185 tests pass (34 new + 151 existing).
 - ESLint clean (zero warnings/errors).
+
+---
+
+## 2026-02-20 — Remember Recent Trackings (#16)
+
+### Problem
+
+Users often repeat the same time-tracking entries. There was no mechanism to
+quickly restart a recent tracking without manually re-selecting customer, project,
+activity, and description each time. The issue requests remembering the last N
+trackings (default: 5) and showing them in the widget and popup for quick restart,
+similar to templates.
+
+### Design Decisions
+
+#### Decision 1: Data Model — `RecentTracking` with Origin Tracking
+
+**Chosen: A `RecentTracking` interface stored in `local:recentTrackings`.**
+
+```typescript
+interface RecentTracking {
+  projectId: number;
+  projectName: string;
+  activityId: number;
+  activityName: string;
+  description: string;
+  tags: string;
+  origin: 'manual' | 'template' | 'issue';
+  lastUsed: string; // ISO-8601
+}
+```
+
+**Why local storage (not sync)?** Recent trackings accumulate automatically from
+usage and can grow. They are device-specific behavior patterns, not intentional
+user configuration like templates. `browser.storage.local` is the right tier.
+
+**Why track origin?** The issue explicitly states that recent trackings should
+exclude those started from issue widgets and those similar to templates. Tracking
+the origin at start time is cheaper than reverse-engineering it from the timesheet
+entry at display time.
+
+**Why not use `TimesheetEntry` directly?** Timesheet entries from the Kimai API
+only contain project/activity IDs, not human-readable names. Resolving names would
+require API calls on every render. Caching names at recording time (like templates
+do) avoids this.
+
+#### Decision 2: Capture Point — On Timer Stop
+
+**Chosen: Record a recent tracking when `StopTimer` succeeds in the background.**
+
+Recording on stop (not start) means we only track completed time entries, not
+abandoned ones. The stopped `TimesheetEntry` contains the final description and
+tags as they were when the timer ended.
+
+The origin is tracked via a module-level variable `activeTimerOrigin` in the
+background service worker, set when any start-timer message succeeds:
+
+- `StartTimer` → `'manual'`
+- `StartTimerFromTemplate` → `'template'`
+- `StartTrackItem` → `'issue'`
+- `RestartTimer` / `StartTimerFromRecent` → `'manual'`
+
+#### Decision 3: Deduplication
+
+**Chosen: Deduplicate by `projectId + activityId + description` combination.**
+
+If a user repeatedly starts the same project/activity/description, only the most
+recent instance is kept (with updated `lastUsed` timestamp). This prevents the
+list from filling up with identical entries.
+
+#### Decision 4: Filtering at Display Time
+
+**Chosen: Filter in `getFilteredRecentTrackings()` called by `GetRecentTrackings`.**
+
+Two filters applied:
+
+1. **Exclude `origin === 'issue'`** — issue widget trackings should not appear.
+2. **Exclude trackings matching a template** — same project + activity +
+   description as any existing template. These are already available in the
+   Templates section.
+
+Filtering at display time (not at recording time) means the list adapts
+dynamically when templates are added or removed.
+
+#### Decision 5: UI — Two Collapsible Dropdowns
+
+**Chosen: Replace the single "Quick Start" section with two collapsible dropdowns:
+"Templates" and "Recent".**
+
+The issue mentions: "To save some space, those quick-start options should probably
+go into 2 separate drop-downs." Both dropdowns are wrapped in a `quick-start-section`
+container that is hidden when both are empty.
+
+Each dropdown has a toggle header with a chevron indicator. The body collapses
+when toggled, preserving vertical space. Both default to expanded on initial load.
+
+Recent tracking buttons use a blue circular icon (↻) to visually distinguish them
+from template buttons (green ▶ icon). The button shows the description (or
+activity name if no description) as the primary label and the project name as
+the secondary detail.
+
+#### Decision 6: Restart Mechanism — `StartTimerFromRecent`
+
+**Chosen: A new `StartTimerFromRecent` message type that takes an index into the
+filtered recent trackings list.**
+
+Using an index (rather than an ID) is simpler since recent trackings don't have
+stable IDs — they're deduplicated by content, not by identity. The background
+handler re-runs `getFilteredRecentTrackings()` to get the current list and
+starts a new timer with the same project/activity/description/tags.
+
+This creates a fresh timesheet entry (POST) rather than using the Kimai
+`restart` endpoint, since we don't store the original timesheet ID and the
+user may want the same tracking with a new start time.
+
+#### Decision 7: Settings Export/Import — Backward Compatible
+
+**Chosen: `recentTrackings` is optional in `SettingsExportData`.**
+
+Old exports (before this feature) don't include `recentTrackings`. The import
+handler checks for presence before restoring. The validation function only
+validates the field when present (not in the required keys list).
+
+### What Was Built
+
+#### Modified Files
+
+| File                                     | Changes                                                                                                                                              |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/lib/api/types.ts`                   | Added `TrackingOrigin`, `RecentTracking` interface, `MAX_RECENT_TRACKINGS` constant                                                                  |
+| `src/lib/storage/index.ts`               | Added `recentTrackings` storage item (`local:recentTrackings`, default `[]`)                                                                         |
+| `src/lib/storage/types.ts`               | Added optional `recentTrackings` to `SettingsExportData`                                                                                             |
+| `src/lib/storage/validation.ts`          | Added validation for optional `recentTrackings` field                                                                                                |
+| `src/lib/messages.ts`                    | Added `GetRecentTrackings` + `StartTimerFromRecent` messages, response map entries                                                                   |
+| `src/entrypoints/background.ts`          | Added origin tracking, `recordRecentTracking()`, `getFilteredRecentTrackings()`, 2 new message handlers, settings export/import for recent trackings |
+| `src/components/kimai-widget.ts`         | Replaced single templates section with collapsible Templates + Recent dropdowns                                                                      |
+| `src/components/kimai-popup.ts`          | Same UI changes as widget, with `_loadRecentTrackings()` via message                                                                                 |
+| `tests/unit/storage/storage.test.ts`     | Added test for `recentTrackings` storage default                                                                                                     |
+| `tests/unit/storage/settings-io.test.ts` | Added 3 tests for optional `recentTrackings` validation                                                                                              |
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors (in changed files)
+- `pnpm format:check` — All changed files formatted
+- `pnpm test` — 189/189 tests pass (4 new + 185 existing)
