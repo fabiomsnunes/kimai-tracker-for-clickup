@@ -32,18 +32,18 @@ The CI/CD pipeline for this project is mature and reliable. After pushing to `ma
 
 ## Project Overview
 
-Cross-browser extension (Chrome + Firefox) for Kimai time-tracking. Built with WXT + Lit + TypeScript.
+Cross-browser extension (Chrome + Firefox) for Kimai time-tracking. Built with WXT + vanilla web components + TypeScript.
 Injects Shadow DOM widgets into web pages for starting/stopping timesheets via the Kimai REST API.
 
 ## Tech Stack
 
 - **Extension framework:** WXT (Vite-based, Manifest V3)
-- **UI framework:** Lit (web components with Shadow DOM)
+- **UI components:** Vanilla web components (`HTMLElement` + Shadow DOM)
 - **Language:** TypeScript (strict mode)
 - **Package manager:** pnpm
 - **Testing:** Vitest (unit/integration) + Playwright (E2E)
 - **Linting:** ESLint + Prettier
-- **State:** @wxt-dev/storage for cross-context persistence, Lit reactive state for UI
+- **State:** @wxt-dev/storage for cross-context persistence, reactive state via storage watchers for UI
 
 ## Commands
 
@@ -93,7 +93,7 @@ src/
 │   ├── content.ts          # Content script — injects widgets into pages
 │   ├── popup/              # Extension popup (index.html + main.ts)
 │   └── options/            # Settings page (index.html + main.ts)
-├── components/             # Shared Lit web components
+├── components/             # Shared vanilla web components (Shadow DOM)
 ├── lib/
 │   ├── api/                # Typed Kimai API client
 │   ├── storage/            # WXT storage definitions (cross-context state)
@@ -147,6 +147,8 @@ export class KimaiTimer extends LitElement {
   }
 }
 ```
+
+> **Note:** The codebase was migrated from Lit to vanilla `HTMLElement`-based web components due to esbuild class field issues with Lit's `_$Ev` lifecycle. The Lit section above is retained for reference but all current components use vanilla `HTMLElement` with `attachShadow()`, `document.createElement()`, and inline `<style>` elements. No `innerHTML` is used anywhere — all DOM is built programmatically.
 
 ### Naming Conventions
 
@@ -207,3 +209,4 @@ export class KimaiTimer extends LitElement {
 - Conventional commits: `feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`.
 - One logical change per commit.
 - Branch naming: `feat/description`, `fix/description`, `refactor/description`.
+- **After finishing a feature or merging an MR**, always switch back to `main` and pull the latest from the remote (`git checkout main && git pull`). Never start new work from a stale feature branch.

@@ -1964,3 +1964,50 @@ validates the field when present (not in the required keys list).
 - `pnpm lint` — 0 warnings/errors (in changed files)
 - `pnpm format:check` — All changed files formatted
 - `pnpm test` — 189/189 tests pass (4 new + 185 existing)
+
+---
+
+## 2026-02-20 — Update README with Latest Changes
+
+### What Changed
+
+Updated `README.md` to reflect the current state of the project after multiple
+feature additions and infrastructure changes since the last README update.
+
+#### Features Section
+
+Added two new features:
+
+- **Recent trackings** — quick restart from collapsible dropdown (issue #16)
+- **Settings import/export** — JSON backup/transfer with API token exclusion (issue #14)
+
+#### Installation Section (New: Signed Packages)
+
+Added installation instructions for end users who install from pre-built
+signed packages rather than building from source. Two new subsections added
+before the existing "From Source" section:
+
+- **Firefox (Signed Extension)** — step-by-step for installing the Mozilla-signed
+  `.xpi` from GitLab Releases, with note about automatic updates
+- **Chrome** — step-by-step for sideloading the unsigned zip from GitLab Releases
+
+Both sections link directly to the GitLab Releases page at
+`https://gitlab.lakedrops.com/jurgenhaas/kimai-bp/-/releases`.
+
+#### Architecture Section
+
+- Added `kimai-settings-io.ts` component to the tree
+- Updated `kimai-widget.ts` description to mention quick start
+- Updated `storage/` description to mention export/import validation
+
+#### Development Section
+
+- Fixed `pnpm dev` comment: now says "Chrome + Firefox in parallel" (matching
+  the actual `package.json` script)
+- Added `pnpm dev:chrome` entry
+
+#### Release Process Section
+
+Rewrote to reflect the actual CI/CD pipeline (unlisted AMO signing, Package
+Registry upload, `updates.json` auto-update). Replaced the outdated description
+that mentioned manual Chrome Web Store / Firefox AMO publishing triggers.

@@ -16,6 +16,8 @@ Cross-browser extension for [Kimai](https://www.kimai.org/) time-tracking. Injec
 - **URL pattern memory** — remembers which customer/project/activity you used for a given URL scope and pre-fills settings on future visits
 - **Profile auto-updates** — installed platform profiles are checked for updates every 6 hours
 - **Timer templates** — save named Quick Start presets (customer/project/activity/tags) for one-click timer starts; synced across devices
+- **Recent trackings** — automatically remembers your last time entries and shows them in collapsible "Recent" dropdown for quick restart
+- **Settings import/export** — back up and transfer all settings (profiles, URL patterns, templates) to a JSON file; API token is excluded for security
 - **Debug mode** — YAML profile editor with live validation and color-coded DOM overlays for profile development
 - **Cross-browser** — Chrome (Manifest V3) and Firefox (Manifest V3, 145.0+)
 
@@ -28,6 +30,30 @@ The extension popup provides full timer controls accessible from the toolbar ico
 All Kimai API communication is handled by the background service worker. Content scripts and the popup never call the API directly — they send typed messages to the background, which centralizes authentication and state management.
 
 ## Installation
+
+### Firefox (Signed Extension)
+
+Signed `.xpi` packages are published with every release on the [GitLab Releases page](https://gitlab.lakedrops.com/jurgenhaas/kimai-bp/-/releases). These are signed by Mozilla (AMO, unlisted channel) and install as a permanent extension with automatic updates.
+
+1. Go to the [latest release](https://gitlab.lakedrops.com/jurgenhaas/kimai-bp/-/releases) on GitLab
+2. Download the **"Firefox extension (signed .xpi)"** asset
+3. Open the downloaded `.xpi` file in Firefox (or drag it onto a Firefox window)
+4. Accept the permissions prompt — the extension is now installed
+5. **Updates are automatic** — Firefox periodically checks for new versions and installs them in the background
+
+> **Note:** The extension requires Firefox 145.0 or later.
+
+### Chrome
+
+There is no Chrome Web Store listing yet. Install the extension manually from the release zip:
+
+1. Go to the [latest release](https://gitlab.lakedrops.com/jurgenhaas/kimai-bp/-/releases) on GitLab
+2. Download the **"Chrome extension (zip)"** asset
+3. Extract the zip to a permanent location on your computer
+4. Open `chrome://extensions` in Chrome
+5. Enable **Developer mode** (toggle in the top-right corner)
+6. Click **Load unpacked** and select the extracted `chrome-mv3/` folder
+7. The extension is now installed — you will need to repeat this process for updates
 
 ### From Source
 
@@ -60,8 +86,9 @@ pnpm build:firefox   # Production build for Firefox
 
 ```bash
 pnpm install          # Install dependencies
-pnpm dev              # Dev mode with HMR (Chrome)
-pnpm dev:firefox      # Dev mode (Firefox)
+pnpm dev              # Dev mode with HMR (Chrome + Firefox in parallel)
+pnpm dev:chrome       # Dev mode (Chrome only)
+pnpm dev:firefox      # Dev mode (Firefox only)
 pnpm build            # Production build (all browsers)
 ```
 
@@ -93,7 +120,7 @@ src/
 │   ├── popup/              # Extension popup — timer controls, task picker
 │   └── options/            # Settings page — connection config, profile & pattern management
 ├── components/             # Vanilla web components (Shadow DOM)
-│   ├── kimai-widget.ts     # Floating overlay (timer + task picker + tags)
+│   ├── kimai-widget.ts     # Floating overlay (timer + task picker + tags + quick start)
 │   ├── kimai-popup.ts      # Popup UI
 │   ├── kimai-timer.ts      # Live elapsed-time display with start/stop
 │   ├── kimai-task-picker.ts        # Customer > Project > Activity dropdowns
@@ -102,10 +129,11 @@ src/
 │   ├── kimai-profile-manager.ts    # Profile browse/install/update UI
 │   ├── kimai-pattern-manager.ts    # URL pattern management UI
 │   ├── kimai-template-manager.ts   # Timer template CRUD UI
+│   ├── kimai-settings-io.ts        # Settings import/export UI
 │   └── kimai-debug-profile-editor.ts  # YAML profile editor with live validation
 ├── lib/
 │   ├── api/                # Typed Kimai REST API client
-│   ├── storage/            # Cross-context state (WXT storage)
+│   ├── storage/            # Cross-context state (WXT storage), export/import validation
 │   ├── messages.ts         # Typed message protocol (background <-> content/popup)
 │   ├── profiles/           # Profile parsing, matching, and management
 │   ├── patterns/           # URL pattern matching and storage
@@ -171,9 +199,15 @@ git commit -m "chore: bump version to X.Y.Z"
 git push
 ```
 
-The CI pipeline detects the version change, automatically creates a `vX.Y.Z` git tag, builds and packages both browsers, and creates a GitLab release with the `.zip` files attached as assets.
+The CI/CD pipeline handles everything automatically:
 
-To publish to the Chrome Web Store or Firefox AMO, manually trigger the corresponding publish jobs in the GitLab CI pipeline for the release tag.
+1. **Auto-tag** — detects the version change in `package.json` and creates a `vX.Y.Z` git tag
+2. **Build & package** — builds both Chrome and Firefox extensions, creates distributable `.zip` files
+3. **Sign (Firefox)** — signs the Firefox extension via AMO (unlisted channel), producing a `.xpi` file
+4. **Release** — creates a GitLab release with download links for the signed `.xpi`, Chrome zip, and Firefox unsigned zip
+5. **Update manifest** — uploads the signed `.xpi` to the GitLab Package Registry and updates `updates.json` on `main`, so existing Firefox installations receive the update automatically
+
+Chrome Web Store publishing is not yet configured.
 
 ## License
 
