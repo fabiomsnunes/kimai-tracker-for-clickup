@@ -2011,3 +2011,42 @@ Both sections link directly to the GitLab Releases page at
 Rewrote to reflect the actual CI/CD pipeline (unlisted AMO signing, Package
 Registry upload, `updates.json` auto-update). Replaced the outdated description
 that mentioned manual Chrome Web Store / Firefox AMO publishing triggers.
+
+---
+
+## 2026-02-24 — Fix: Remove unused `activeTab` permission (Issue #15 — CWS Rejection)
+
+### Problem
+
+The Chrome Web Store rejected the extension with violation reference "Purple
+Potassium". The violation: requesting the `activeTab` permission but not using it.
+
+### Investigation
+
+Exhaustive codebase search confirmed `activeTab` is **not used anywhere**:
+
+- No `chrome.tabs.*` or `browser.tabs.*` API calls in any source file
+- No `chrome.scripting.*` or `browser.scripting.*` API calls
+- Content scripts use **declarative injection** via WXT's `defineContentScript`
+  with `matches: ['<all_urls>']`, not programmatic injection (which would need
+  `activeTab`)
+- All cross-context communication uses `browser.runtime.sendMessage` /
+  `browser.runtime.onMessage`, not `browser.tabs.sendMessage`
+- The `host_permissions: ['https://*/*', 'http://*/*']` already covers all
+  necessary host access for declarative content scripts
+
+The `activeTab` permission was likely added during initial scaffolding as a
+common default but was never actually needed.
+
+### Fix
+
+Removed `activeTab` from the `permissions` array in `wxt.config.ts` (line 29).
+
+Before: `permissions: ['storage', 'activeTab', 'alarms']`
+After: `permissions: ['storage', 'alarms']`
+
+### Files Changed
+
+| File            | Change                                    |
+| --------------- | ----------------------------------------- |
+| `wxt.config.ts` | Removed `activeTab` from permissions list |

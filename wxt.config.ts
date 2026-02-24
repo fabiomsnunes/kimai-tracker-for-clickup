@@ -26,7 +26,7 @@ export default defineConfig({
   manifest: {
     name: 'Kimai Time Tracker',
     description: 'Track time with Kimai directly from any web page',
-    permissions: ['storage', 'activeTab', 'alarms'],
+    permissions: ['storage', 'alarms'],
     host_permissions: ['https://*/*', 'http://*/*'],
     browser_specific_settings: {
       gecko: {
