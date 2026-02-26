@@ -2182,3 +2182,71 @@ programmatically via `browser.action.setIcon()` in the background script.
 - `pnpm lint` — 0 warnings/errors
 - `pnpm format:check` — All files formatted
 - `pnpm test` — 189/189 tests pass
+
+---
+
+## 2026-02-26 — Add Project and Issue Queue Links to Settings Pane (#18)
+
+### Problem
+
+The settings pane had no links to the project repository or the issue queue.
+Users who want to report a bug, request a feature, or explore the source code
+had no way to navigate there from within the extension.
+
+### Design Decisions
+
+#### Decision 1: Placement — Footer of the Kimai Settings Card
+
+**Chosen: A footer bar at the bottom of the `<kimai-options>` card (the first
+card on the settings page).**
+
+The settings card is always visible and is the first thing users see. Placing
+project links in its footer follows common patterns seen in browser extensions
+(e.g., uBlock Origin, Bitwarden) where "About" or project links appear at the
+bottom of the main settings panel.
+
+**Why not a separate section?** A dedicated "About" section would be overkill
+for two links. The footer is subtle, doesn't add vertical scroll, and is
+discoverable without being intrusive.
+
+**Why not the popup?** The popup is for quick actions (start/stop timers). Adding
+project links there would clutter a space optimized for speed.
+
+#### Decision 2: Link Targets
+
+Two links provided:
+
+| Link            | URL                                                         | Purpose                       |
+| --------------- | ----------------------------------------------------------- | ----------------------------- |
+| Project         | `https://gitlab.lakedrops.com/jurgenhaas/kimai-bp`          | Source code, README, releases |
+| Report an Issue | `https://gitlab.lakedrops.com/jurgenhaas/kimai-bp/-/issues` | Bug reports, feature requests |
+
+Both open in a new tab (`target="_blank"`, `rel="noopener noreferrer"`).
+
+#### Decision 3: Visual Design — Subtle Footer with Icons
+
+**Chosen: Light gray footer with small text links and inline SVG icons.**
+
+- Background matches the page background (`#f8fafc`) to visually separate the
+  footer from the card body
+- Text color is muted (`#64748b`) to keep the links unobtrusive
+- Hover state transitions to blue (`#3b82f6`) for discoverability
+- SVG icons (14x14px) provide visual anchors without adding weight
+- A 1px vertical separator divides the two links
+
+The icons use a repository icon and an info-circle icon for issues. Both are
+inline SVGs built programmatically (no `innerHTML`) consistent with the
+codebase convention.
+
+### Files Changed
+
+| File                              | Changes                                                    |
+| --------------------------------- | ---------------------------------------------------------- |
+| `src/components/kimai-options.ts` | Added footer styles and DOM construction for project links |
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test` — 189/189 tests pass
