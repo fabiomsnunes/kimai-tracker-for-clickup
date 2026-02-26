@@ -240,6 +240,43 @@ export class KimaiOptions extends HTMLElement {
       .toggle-switch input:checked + .toggle-slider::before {
         transform: translateX(18px);
       }
+
+      .card-footer {
+        padding: 12px 20px;
+        border-top: 1px solid #e2e8f0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        background: #f8fafc;
+        border-radius: 0 0 12px 12px;
+      }
+
+      .card-footer a {
+        font-size: 12px;
+        color: #64748b;
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        transition: color 0.15s ease;
+      }
+
+      .card-footer a:hover {
+        color: #3b82f6;
+      }
+
+      .card-footer .separator {
+        width: 1px;
+        height: 12px;
+        background: #cbd5e1;
+      }
+
+      .card-footer svg {
+        width: 14px;
+        height: 14px;
+        fill: currentColor;
+      }
     `;
     this._shadow.appendChild(style);
 
@@ -348,6 +385,54 @@ export class KimaiOptions extends HTMLElement {
     cardBody.appendChild(debugToggle);
 
     card.appendChild(cardBody);
+
+    // Card footer with project links
+    const cardFooter = document.createElement('div');
+    cardFooter.className = 'card-footer';
+
+    const projectLink = document.createElement('a');
+    projectLink.href = 'https://gitlab.lakedrops.com/jurgenhaas/kimai-bp';
+    projectLink.target = '_blank';
+    projectLink.rel = 'noopener noreferrer';
+    const projectIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    projectIcon.setAttribute('viewBox', '0 0 16 16');
+    projectIcon.setAttribute('aria-hidden', 'true');
+    const projectPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    projectPath.setAttribute(
+      'd',
+      'M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z',
+    );
+    projectIcon.appendChild(projectPath);
+    projectLink.appendChild(projectIcon);
+    const projectText = document.createElement('span');
+    projectText.textContent = 'Project';
+    projectLink.appendChild(projectText);
+    cardFooter.appendChild(projectLink);
+
+    const separator = document.createElement('span');
+    separator.className = 'separator';
+    cardFooter.appendChild(separator);
+
+    const issuesLink = document.createElement('a');
+    issuesLink.href = 'https://gitlab.lakedrops.com/jurgenhaas/kimai-bp/-/issues';
+    issuesLink.target = '_blank';
+    issuesLink.rel = 'noopener noreferrer';
+    const issuesIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    issuesIcon.setAttribute('viewBox', '0 0 16 16');
+    issuesIcon.setAttribute('aria-hidden', 'true');
+    const issuesPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    issuesPath.setAttribute(
+      'd',
+      'M8 1.5a6.5 6.5 0 100 13 6.5 6.5 0 000-13zM0 8a8 8 0 1116 0A8 8 0 010 8zm9-3a1 1 0 11-2 0 1 1 0 012 0zM6.92 7.42a.75.75 0 01.59-.92c.49-.07.99.2 1.19.66l.66 1.3-.01.01c.17.33.06.74-.26.93a.67.67 0 01-.93-.26L7.5 8.12v2.13a.75.75 0 01-1.5 0V7.75c0-.17.06-.34.17-.47a.93.93 0 01.75-.36z',
+    );
+    issuesIcon.appendChild(issuesPath);
+    issuesLink.appendChild(issuesIcon);
+    const issuesText = document.createElement('span');
+    issuesText.textContent = 'Report an Issue';
+    issuesLink.appendChild(issuesText);
+    cardFooter.appendChild(issuesLink);
+
+    card.appendChild(cardFooter);
     this._shadow.appendChild(card);
   }
 
