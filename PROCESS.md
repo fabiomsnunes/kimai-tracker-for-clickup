@@ -2377,9 +2377,60 @@ return a "tag already exists" error — both are handled gracefully.
 | `src/entrypoints/content.ts`        | Added `lastFetchedSuggestions`, modified Enter handler for new  |
 | `tests/unit/api/client.test.ts`     | Added 2 tests for `createTag`                                   |
 
-### Verification
+### Initial Verification
 
 - `pnpm typecheck` — 0 errors
 - `pnpm lint` — 0 warnings/errors
 - `pnpm format:check` — All files formatted
 - `pnpm test` — 191/191 tests pass (189 existing + 2 new)
+
+### Post-Deploy Bug: Tags Created as Invisible
+
+After the initial implementation was deployed, user testing revealed that newly
+created tags appeared in the extension's local UI but were not visible in the
+Kimai backend (admin tags list, autocomplete, or timesheet records).
+
+#### Investigation
+
+Examining the service worker console showed:
+
+- For existing tags: `POST /tags failed (400): "This value is already used."` —
+  correctly detected as already existing, tag added locally.
+- For genuinely new tags: **no error** — the API returned HTTP 200.
+
+The API was successfully creating the tag, yet it wasn't visible in Kimai.
+
+#### Root Cause: Kimai's Boolean Default Behavior
+
+The Kimai API documentation states:
+
+> All boolean fields in POST and PATCH requests are optional, defaulting to
+> **false** if unset. The field will be mapped to false if it is either not
+> provided or false.
+
+The `TagEditForm` has a `visible` field (type `YesNoType`, a boolean). When the
+extension sent `{"name": "new-tag"}` without `visible`, the Kimai form
+submitted with `clearMissing = true`, setting `visible` to `false`. The tag was
+created but **hidden** — invisible in the admin list, autocomplete, and
+timesheet tag selections.
+
+The `Tag` entity has `private bool $visible = true` as the PHP default, but
+Symfony's form system overrides this when processing the submitted data: missing
+boolean fields are set to `false`, not left at their entity default.
+
+#### Fix
+
+Added `visible: true` to all `CreateTag` message calls:
+
+```typescript
+sendMessage({ type: 'CreateTag', data: { name: tagName, visible: true } });
+```
+
+Changed in both `kimai-tag-input.ts` and `content.ts`.
+
+### Final Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test` — 191/191 tests pass

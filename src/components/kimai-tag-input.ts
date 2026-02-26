@@ -253,7 +253,10 @@ export class KimaiTagInput extends HTMLElement {
     this._input.placeholder = 'Creating tag...';
 
     try {
-      const result = await sendMessage({ type: 'CreateTag', data: { name: tagName } });
+      const result = await sendMessage({
+        type: 'CreateTag',
+        data: { name: tagName, visible: true },
+      });
       if (result.error) {
         // Log the error but still add the tag locally — it may already exist
         // or Kimai will create it implicitly when the timesheet is submitted.

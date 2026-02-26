@@ -967,7 +967,7 @@ async function showTrackDialog(
             // Tag doesn't exist — create it first
             tagTextInput.disabled = true;
             tagTextInput.placeholder = 'Creating tag...';
-            void sendMessage({ type: 'CreateTag', data: { name: val } })
+            void sendMessage({ type: 'CreateTag', data: { name: val, visible: true } })
               .then((result) => {
                 if (result.error) {
                   console.warn(
