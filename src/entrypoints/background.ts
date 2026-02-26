@@ -663,6 +663,46 @@ export default defineBackground(() => {
   }
 
   // -------------------------------------------------------------------------
+  // Dynamic toolbar icon — reflects active timer state
+  // -------------------------------------------------------------------------
+
+  /**
+   * Updates the toolbar icon to reflect whether a timer is currently active.
+   *
+   * - Default icon: green clock outline with dark "K" (no timer running)
+   * - Active icon: filled green clock with white "K" (timer running)
+   */
+  async function updateToolbarIcon(isActive: boolean): Promise<void> {
+    const prefix = isActive ? 'icon-active' : 'icon';
+    try {
+      await browser.action.setIcon({
+        path: {
+          16: `/${prefix}-16.png`,
+          32: `/${prefix}-32.png`,
+          48: `/${prefix}-48.png`,
+          128: `/${prefix}-128.png`,
+        },
+      });
+      console.log(`${LOG_PREFIX} Toolbar icon updated: ${isActive ? 'active' : 'default'}`);
+    } catch (err: unknown) {
+      console.error(
+        `${LOG_PREFIX} Failed to update toolbar icon:`,
+        err instanceof Error ? err.message : err,
+      );
+    }
+  }
+
+  // Watch activeTimesheet storage for changes and update icon accordingly
+  activeTimesheet.watch((newValue) => {
+    void updateToolbarIcon(newValue !== null);
+  });
+
+  // Set initial icon state based on current activeTimesheet value
+  void activeTimesheet.getValue().then((current) => {
+    void updateToolbarIcon(current !== null);
+  });
+
+  // -------------------------------------------------------------------------
   // Periodic active timer check (every 60 seconds)
   // -------------------------------------------------------------------------
 
