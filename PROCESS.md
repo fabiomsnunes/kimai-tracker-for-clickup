@@ -2050,3 +2050,135 @@ After: `permissions: ['storage', 'alarms']`
 | File            | Change                                    |
 | --------------- | ----------------------------------------- |
 | `wxt.config.ts` | Removed `activeTab` from permissions list |
+
+---
+
+## 2026-02-26 — Improve Toolbar Icon (#19)
+
+### Problem
+
+The toolbar icon was too small and hard to find compared to other extensions in the
+browser toolbar. The screenshot in the issue showed the Kimai icon being significantly
+smaller and less visually prominent than neighbouring extension icons. Additionally,
+the icon did not change appearance when time-tracking was active, providing no visual
+feedback about timer state.
+
+### Design Decisions
+
+#### Decision 1: Remove Background Rectangle, Enlarge Clock
+
+**Chosen: Transparent background with a larger clock filling the canvas.**
+
+The previous icon had a dark slate rounded rectangle (`#1e293b`) filling the entire
+128x128 viewBox, with the clock circle at radius 44 (spanning 20-108). This left
+~20px (15.6%) padding on each side. At the typical toolbar display size of 16-32px,
+the actual content was rendered at effectively 11-22px, making it appear small.
+
+The redesigned icon:
+
+- **Removes the background rectangle** — toolbar icons should have transparent
+  backgrounds to blend with the browser chrome, matching the convention of other
+  extensions
+- **Enlarges the clock circle** to radius 58 (was 44) — now spans from coordinate
+  6 to 122, using ~91% of the canvas
+- **Scales all elements proportionally** — tick marks, K letterform, and center dot
+  are all larger and positioned relative to the new clock size
+- **Changes K stroke color** from white (`#ffffff`) to dark slate (`#1e293b`) —
+  since there's no dark background, the K needs a dark color for contrast against
+  the browser toolbar (which is typically light)
+
+**Why not keep the background?** Browser toolbar icons at 16-32px with filled
+backgrounds appear as tiny colored squares, making the content (clock + K) even
+harder to discern. The transparent approach lets the clock outline define the icon's
+shape, which reads better at small sizes. Most popular extensions (uBlock Origin,
+1Password, Bitwarden, etc.) use transparent-background toolbar icons.
+
+#### Decision 2: Active Timer Indication via Filled Green Circle
+
+**Chosen: A filled green circle replaces the outline when a timer is running.**
+
+Two variants of the icon are maintained:
+
+| State   | Design                                                      | File prefix    |
+| ------- | ----------------------------------------------------------- | -------------- |
+| Default | Green clock outline (`#22c55e`) + dark K (`#1e293b`)        | `icon-`        |
+| Active  | Filled green circle (`#22c55e`) + white K/ticks (`#ffffff`) | `icon-active-` |
+
+The active variant uses a bold filled green circle background with white elements
+inside, creating a high-contrast "active" appearance that's immediately noticeable
+in the toolbar. The filled circle also has a slightly darker green stroke
+(`#16a34a`) for definition.
+
+**Alternatives considered:**
+
+- **Badge text** (e.g., green dot badge): Less visible at small sizes, and badges
+  overlap the icon content. Also, `browser.action.setBadgeText` has platform
+  inconsistencies.
+- **Color change only** (red/green outline): Subtle outline color changes are
+  hard to notice in a busy toolbar, especially at 16px.
+- **Animation/pulse**: Not supported for toolbar icons via `browser.action` API.
+
+The filled-vs-outline approach provides the strongest visual contrast and is
+immediately recognizable even at 16px.
+
+#### Decision 3: Dynamic Icon Switching via `browser.action.setIcon`
+
+**Chosen: Watch `activeTimesheet` storage and call `browser.action.setIcon()` on
+state change.**
+
+The background service worker:
+
+1. Watches the `activeTimesheet` storage item for changes
+2. Calls `browser.action.setIcon()` with the appropriate path map when the
+   state changes from null to non-null (or vice versa)
+3. Sets the initial icon state on service worker startup based on the current
+   `activeTimesheet` value
+
+This is the most efficient approach because:
+
+- `activeTimesheet.watch()` fires on every state change regardless of the source
+  (message handler, alarm-based poll, import). No need to add icon-update calls
+  to every individual handler.
+- `browser.action.setIcon()` accepts a path map (multiple sizes) so the browser
+  picks the optimal size for the display context.
+- The service worker may be suspended and restarted by the browser (MV3); the
+  startup initialization ensures the icon is always correct after restart.
+
+#### Decision 4: Icon Generation Script Update
+
+**Chosen: Update `generate-icons.mjs` to produce both default and active variants.**
+
+The script now iterates over two SVG source files:
+
+- `icon-128.svg` (default) → `icon-{16,32,48,128}.png`
+- `icon-active-128.svg` (active) → `icon-active-{16,32,48,128}.png`
+
+WXT auto-discovers `icon-{size}.png` files in `public/` for the manifest's
+`icons` and `action.default_icon`. The active variants (`icon-active-*.png`) are
+also in `public/` but are not auto-discovered by WXT — they're only referenced
+programmatically via `browser.action.setIcon()` in the background script.
+
+### What Was Built
+
+#### New Files
+
+| File                                    | Purpose                                  |
+| --------------------------------------- | ---------------------------------------- |
+| `public/icon-active-128.svg`            | Master SVG for active timer icon variant |
+| `public/icon-active-{16,32,48,128}.png` | Generated PNGs for active timer icon     |
+
+#### Modified Files
+
+| File                             | Changes                                                              |
+| -------------------------------- | -------------------------------------------------------------------- |
+| `public/icon-128.svg`            | Redesigned: removed background, enlarged clock, dark K strokes       |
+| `public/icon-{16,32,48,128}.png` | Regenerated from new SVG                                             |
+| `scripts/generate-icons.mjs`     | Updated to generate both default and active PNG variants             |
+| `src/entrypoints/background.ts`  | Added `updateToolbarIcon()`, `activeTimesheet` watcher, startup init |
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test` — 189/189 tests pass
