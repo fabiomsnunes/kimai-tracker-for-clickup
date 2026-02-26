@@ -204,7 +204,13 @@ export class KimaiTagInput extends HTMLElement {
   private _onKeyDown(e: KeyboardEvent) {
     if (e.key === 'Enter' && this._inputValue.trim()) {
       e.preventDefault();
-      this._addTag(this._inputValue.trim());
+      const tagName = this._inputValue.trim();
+      const isExisting = this._suggestions.includes(tagName);
+      if (isExisting) {
+        this._addTag(tagName);
+      } else {
+        void this._createAndAddTag(tagName);
+      }
     } else if (e.key === 'Backspace' && !this._inputValue && this._tags.length > 0) {
       this._removeTag(this._tags.length - 1);
     } else if (e.key === 'Escape') {
@@ -234,6 +240,42 @@ export class KimaiTagInput extends HTMLElement {
 
     this._renderTags();
     this._renderSuggestions();
+  }
+
+  /**
+   * Creates a new tag in Kimai via the API, then adds it locally.
+   * If the tag already exists (API returns an error), it is still
+   * added locally since the name is valid.
+   */
+  private async _createAndAddTag(tagName: string) {
+    // Disable input while creating
+    this._input.disabled = true;
+    this._input.placeholder = 'Creating tag...';
+
+    try {
+      const result = await sendMessage({
+        type: 'CreateTag',
+        data: { name: tagName, visible: true },
+      });
+      if (result.error) {
+        // Log the error but still add the tag locally — it may already exist
+        // or Kimai will create it implicitly when the timesheet is submitted.
+        console.warn('[kimai-bp:tag-input] Failed to create tag, adding locally:', result.error);
+      }
+    } catch (err: unknown) {
+      console.warn(
+        '[kimai-bp:tag-input] Error creating tag:',
+        err instanceof Error ? err.message : err,
+      );
+    }
+
+    // Re-enable input
+    this._input.disabled = false;
+    this._input.placeholder = this._tags.length === 0 ? 'Add tags...' : '';
+
+    // Add the tag locally regardless of API result
+    this._addTag(tagName);
+    this._input.focus();
   }
 
   private _removeTag(index: number) {

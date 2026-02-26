@@ -222,6 +222,12 @@ export interface TagQuery {
   name?: string;
 }
 
+export interface TagCreateRequest {
+  name: string;
+  visible?: boolean;
+  color?: string;
+}
+
 export interface TimesheetQuery {
   page?: number;
   size?: number;

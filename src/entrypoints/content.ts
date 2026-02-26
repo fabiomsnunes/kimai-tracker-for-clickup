@@ -901,6 +901,7 @@ async function showTrackDialog(
     renderTagChips();
 
     let tagDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastFetchedSuggestions: string[] = [];
 
     function hideSuggestions() {
       tagSuggestionsEl.style.display = 'none';
@@ -908,6 +909,7 @@ async function showTrackDialog(
     }
 
     function showTagSuggestions(suggestions: string[]) {
+      lastFetchedSuggestions = suggestions;
       tagSuggestionsEl.textContent = '';
       if (suggestions.length === 0) {
         hideSuggestions();
@@ -935,6 +937,7 @@ async function showTrackDialog(
       const term = tagTextInput.value.trim();
       if (tagDebounceTimer) clearTimeout(tagDebounceTimer);
       if (!term) {
+        lastFetchedSuggestions = [];
         hideSuggestions();
         return;
       }
@@ -954,11 +957,47 @@ async function showTrackDialog(
         e.preventDefault();
         const val = tagTextInput.value.trim();
         if (val && !selectedTags.includes(val)) {
-          selectedTags = [...selectedTags, val];
-          renderTagChips();
+          const isExisting = lastFetchedSuggestions.includes(val);
+          if (isExisting) {
+            selectedTags = [...selectedTags, val];
+            renderTagChips();
+            tagTextInput.value = '';
+            hideSuggestions();
+          } else {
+            // Tag doesn't exist — create it first
+            tagTextInput.disabled = true;
+            tagTextInput.placeholder = 'Creating tag...';
+            void sendMessage({ type: 'CreateTag', data: { name: val, visible: true } })
+              .then((result) => {
+                if (result.error) {
+                  console.warn(
+                    '[kimai-bp:content] Failed to create tag, adding locally:',
+                    result.error,
+                  );
+                }
+              })
+              .catch((err: unknown) => {
+                console.warn(
+                  '[kimai-bp:content] Error creating tag:',
+                  err instanceof Error ? err.message : err,
+                );
+              })
+              .finally(() => {
+                tagTextInput.disabled = false;
+                tagTextInput.placeholder = '';
+                if (!selectedTags.includes(val)) {
+                  selectedTags = [...selectedTags, val];
+                  renderTagChips();
+                }
+                tagTextInput.value = '';
+                hideSuggestions();
+                tagTextInput.focus();
+              });
+          }
+        } else {
+          tagTextInput.value = '';
+          hideSuggestions();
         }
-        tagTextInput.value = '';
-        hideSuggestions();
       } else if (e.key === 'Backspace' && !tagTextInput.value && selectedTags.length > 0) {
         selectedTags = selectedTags.slice(0, -1);
         renderTagChips();

@@ -2250,3 +2250,187 @@ codebase convention.
 - `pnpm lint` — 0 warnings/errors
 - `pnpm format:check` — All files formatted
 - `pnpm test` — 189/189 tests pass
+
+---
+
+## 2026-02-26 — Create New Tag if Necessary (#17)
+
+### Problem
+
+When a user types a tag name in the tag input that doesn't exist in Kimai and
+presses Enter, the tag was previously only added to the local tag list. It would
+be sent as part of the `TimesheetCreateRequest.tags` comma-separated string when
+the timer started, relying on Kimai's implicit tag creation during timesheet
+creation. This is fragile: the implicit creation may fail silently if the user
+lacks `manage_tag`/`create_tag` permissions, or if the Kimai instance has custom
+tag creation restrictions.
+
+The issue requests that new tags be explicitly created via the Kimai API before
+they are used in a timesheet entry.
+
+### Design Decisions
+
+#### Decision 1: Use `POST /api/tags` for Explicit Tag Creation
+
+**Chosen: Call the Kimai REST API's `POST /api/tags` endpoint to create new tags.**
+
+The Kimai API (`TagController.php`) has a dedicated tag creation endpoint:
+
+```
+POST /api/tags
+Body: { "name": "tag-name" }
+Response: { "id": 10, "name": "tag-name", "visible": true, "color": null }
+```
+
+This endpoint requires `manage_tag` or `create_tag` permissions. If the user
+lacks these permissions, the API returns an error, which we handle gracefully.
+
+#### Decision 2: Create on Enter, Not on Timer Start
+
+**Chosen: Create the tag immediately when the user presses Enter in the tag input,
+not deferred until the timer starts.**
+
+Rationale:
+
+- **Immediate feedback**: The user sees "Creating tag..." while the API call runs
+- **Fail early**: If tag creation fails (e.g., no permission), the user knows
+  immediately rather than getting an error when starting the timer
+- **Consistent with autocomplete UX**: Existing tags are added instantly from
+  suggestions; new tags should also be confirmed quickly
+
+#### Decision 3: Graceful Degradation on Failure
+
+**Chosen: Add the tag locally even if the API `POST /api/tags` call fails.**
+
+If the `CreateTag` message returns an error:
+
+- The error is logged with `console.warn` (not surfaced to the user as a blocking error)
+- The tag is still added to the local tag list
+- When the timer starts, the tag is still sent in `TimesheetCreateRequest.tags`,
+  and Kimai may create it implicitly at that point
+
+This ensures that tag creation failures don't block the user's workflow. The
+worst case is that the tag ends up being created implicitly (the old behavior),
+which is acceptable.
+
+#### Decision 4: Detect New vs Existing Tags via Suggestions List
+
+**Chosen: If the typed tag name matches an entry in the current autocomplete
+suggestions, treat it as existing (no API call). Otherwise, treat as new.**
+
+The `kimai-tag-input` component and the content script inline tag input both
+maintain a list of recently fetched suggestions. When the user presses Enter:
+
+- If the tag name is in `_suggestions` (component) or `lastFetchedSuggestions`
+  (content script): the tag exists in Kimai, add it locally immediately
+- If not: the tag may be new, call `CreateTag` to create it first
+
+This avoids unnecessary API calls for tags that are known to exist. It's not
+100% accurate (a tag might exist but not appear in suggestions if the search
+term doesn't match), but in that case the `POST /api/tags` will succeed or
+return a "tag already exists" error — both are handled gracefully.
+
+### What Was Built
+
+#### API Layer
+
+- `src/lib/api/types.ts`: Added `TagCreateRequest` interface (`name`, optional
+  `visible` and `color`)
+- `src/lib/api/client.ts`: Added `createTag(data: TagCreateRequest)` method
+  calling `POST /api/tags`
+
+#### Message Protocol
+
+- `src/lib/messages.ts`: Added `CreateTag` message type, `CreateTagMessage`
+  interface, and `CreateTag: ApiResult<Tag>` response mapping
+
+#### Background Handler
+
+- `src/entrypoints/background.ts`: Added `CreateTag` case calling
+  `api.createTag(message.data)`
+
+#### UI Components
+
+- `src/components/kimai-tag-input.ts`: Added `_createAndAddTag()` async method.
+  On Enter with a non-suggestion tag, disables input, shows "Creating tag..."
+  placeholder, calls `CreateTag`, then adds the tag locally regardless of result.
+  On Enter with a suggestion tag, adds immediately (no API call).
+
+- `src/entrypoints/content.ts`: Updated inline tag input keydown handler with
+  same logic: tracks `lastFetchedSuggestions`, calls `CreateTag` for new tags,
+  adds locally for existing tags.
+
+#### Tests
+
+- `tests/unit/api/client.test.ts`: Added 2 tests for `createTag` — success case
+  (verifies POST method, URL, body, and response) and error case (400 response).
+
+### Files Changed
+
+| File                                | Changes                                                         |
+| ----------------------------------- | --------------------------------------------------------------- |
+| `src/lib/api/types.ts`              | Added `TagCreateRequest` interface                              |
+| `src/lib/api/client.ts`             | Added `createTag()` method                                      |
+| `src/lib/messages.ts`               | Added `CreateTag` message type, interface, response map entry   |
+| `src/entrypoints/background.ts`     | Added `CreateTag` handler                                       |
+| `src/components/kimai-tag-input.ts` | Added `_createAndAddTag()`, modified `_onKeyDown` to detect new |
+| `src/entrypoints/content.ts`        | Added `lastFetchedSuggestions`, modified Enter handler for new  |
+| `tests/unit/api/client.test.ts`     | Added 2 tests for `createTag`                                   |
+
+### Initial Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test` — 191/191 tests pass (189 existing + 2 new)
+
+### Post-Deploy Bug: Tags Created as Invisible
+
+After the initial implementation was deployed, user testing revealed that newly
+created tags appeared in the extension's local UI but were not visible in the
+Kimai backend (admin tags list, autocomplete, or timesheet records).
+
+#### Investigation
+
+Examining the service worker console showed:
+
+- For existing tags: `POST /tags failed (400): "This value is already used."` —
+  correctly detected as already existing, tag added locally.
+- For genuinely new tags: **no error** — the API returned HTTP 200.
+
+The API was successfully creating the tag, yet it wasn't visible in Kimai.
+
+#### Root Cause: Kimai's Boolean Default Behavior
+
+The Kimai API documentation states:
+
+> All boolean fields in POST and PATCH requests are optional, defaulting to
+> **false** if unset. The field will be mapped to false if it is either not
+> provided or false.
+
+The `TagEditForm` has a `visible` field (type `YesNoType`, a boolean). When the
+extension sent `{"name": "new-tag"}` without `visible`, the Kimai form
+submitted with `clearMissing = true`, setting `visible` to `false`. The tag was
+created but **hidden** — invisible in the admin list, autocomplete, and
+timesheet tag selections.
+
+The `Tag` entity has `private bool $visible = true` as the PHP default, but
+Symfony's form system overrides this when processing the submitted data: missing
+boolean fields are set to `false`, not left at their entity default.
+
+#### Fix
+
+Added `visible: true` to all `CreateTag` message calls:
+
+```typescript
+sendMessage({ type: 'CreateTag', data: { name: tagName, visible: true } });
+```
+
+Changed in both `kimai-tag-input.ts` and `content.ts`.
+
+### Final Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test` — 191/191 tests pass
