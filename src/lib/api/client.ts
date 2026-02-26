@@ -19,6 +19,7 @@ import type {
   ActivityQuery,
   Tag,
   TagQuery,
+  TagCreateRequest,
   TimesheetEntry,
   TimesheetCreateRequest,
 } from './types';
@@ -133,6 +134,11 @@ export async function getActivities(query?: ActivityQuery): Promise<ApiResult<Ac
 /** Search tags by name prefix */
 export async function findTags(query?: TagQuery): Promise<ApiResult<Tag[]>> {
   return request<Tag[]>('GET', '/tags/find', query as Record<string, string>);
+}
+
+/** Create a new tag */
+export async function createTag(data: TagCreateRequest): Promise<ApiResult<Tag>> {
+  return request<Tag>('POST', '/tags', undefined, data);
 }
 
 /** Get currently active timesheets (running timers) */

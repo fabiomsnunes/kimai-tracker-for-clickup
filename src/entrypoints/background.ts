@@ -214,6 +214,9 @@ export default defineBackground(() => {
       case 'FindTags':
         return api.findTags(message.name ? { name: message.name } : undefined);
 
+      case 'CreateTag':
+        return api.createTag(message.data);
+
       // -----------------------------------------------------------------------
       // Profile management
       // -----------------------------------------------------------------------

@@ -11,6 +11,7 @@ import type {
   Project,
   Activity,
   Tag,
+  TagCreateRequest,
   TimesheetCreateRequest,
   TimerTemplate,
   RecentTracking,
@@ -35,6 +36,7 @@ export type MessageType =
   | 'FetchProjects'
   | 'FetchActivities'
   | 'FindTags'
+  | 'CreateTag'
   | 'TestConnection'
   | 'FetchProfileRegistry'
   | 'DownloadProfile'
@@ -117,6 +119,11 @@ export interface FetchActivitiesMessage {
 export interface FindTagsMessage {
   type: 'FindTags';
   name?: string;
+}
+
+export interface CreateTagMessage {
+  type: 'CreateTag';
+  data: TagCreateRequest;
 }
 
 export interface TestConnectionMessage {
@@ -316,6 +323,7 @@ export type BackgroundMessage =
   | FetchProjectsMessage
   | FetchActivitiesMessage
   | FindTagsMessage
+  | CreateTagMessage
   | TestConnectionMessage
   | FetchProfileRegistryMessage
   | DownloadProfileMessage
@@ -362,6 +370,7 @@ export type MessageResponseMap = {
   FetchProjects: ApiResult<Project[]>;
   FetchActivities: ApiResult<Activity[]>;
   FindTags: ApiResult<Tag[]>;
+  CreateTag: ApiResult<Tag>;
   TestConnection: ApiResult<{ message: string }>;
   FetchProfileRegistry: ApiResult<ProfileRegistryEntry[]>;
   DownloadProfile: ApiResult<InstalledProfile>;

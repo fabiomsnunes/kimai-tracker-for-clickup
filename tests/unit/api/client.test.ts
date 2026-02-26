@@ -333,4 +333,34 @@ describe('Kimai API Client', () => {
       expect(result.data).toEqual(tagObjects);
     });
   });
+
+  // -----------------------------------------------------------------------
+  // createTag
+  // -----------------------------------------------------------------------
+
+  describe('createTag', () => {
+    it('should call POST /api/tags with tag data', async () => {
+      const createdTag = { id: 10, name: 'new-tag', visible: true, color: null };
+      fetchSpy.mockResolvedValue(mockResponse(createdTag));
+
+      const result = await client.createTag({ name: 'new-tag' });
+
+      const [url, options] = fetchSpy.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe('https://kimai.example.com/api/tags');
+      expect(options.method).toBe('POST');
+      expect(JSON.parse(options.body as string)).toEqual({ name: 'new-tag' });
+      expect(result.data).toEqual(createdTag);
+    });
+
+    it('should return error when tag creation fails', async () => {
+      fetchSpy.mockResolvedValue(
+        new Response('Validation failed', { status: 400, statusText: 'Bad Request' }),
+      );
+
+      const result = await client.createTag({ name: '' });
+
+      expect(result.error).toBeDefined();
+      expect(result.data).toBeUndefined();
+    });
+  });
 });
