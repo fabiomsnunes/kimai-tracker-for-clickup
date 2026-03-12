@@ -21,6 +21,14 @@ This repository is hosted on GitLab. **Always load the `gitlab-skill`** before p
 
 Load the skill first, then follow its instructions for the task at hand. No exceptions.
 
+## Versioning & Releases (MANDATORY)
+
+**NEVER bump the version in `package.json` unless the user explicitly requests a new release.** Bumping the version triggers the `auto-tag` CI job, which creates a git tag, which triggers the full release pipeline (build, sign, package, publish). This is irreversible and must only happen on explicit user request.
+
+- Do NOT bump `package.json` version as part of bug fixes, features, or any other work.
+- Do NOT create git tags manually.
+- Only bump the version when the user says something like "release", "bump version", "create a new release", or "tag a new version".
+
 ## CI/CD Pipeline Trust
 
 The CI/CD pipeline for this project is mature and reliable. After pushing to `main` or merging an MR:
