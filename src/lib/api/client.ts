@@ -26,6 +26,7 @@ import type {
 
 const LOG_PREFIX = '[kimai-bp:api]';
 const API_TIMEOUT_MS = 15_000;
+const NOT_CONFIGURED_MSG = 'Kimai URL or API token not configured';
 
 // ---------------------------------------------------------------------------
 // Internal helpers
@@ -36,13 +37,24 @@ async function getConfig(): Promise<{ baseUrl: string; token: string }> {
   const token = await kimaiApiToken.getValue();
 
   if (!baseUrl || !token) {
-    throw new Error('Kimai URL or API token not configured');
+    throw new Error(NOT_CONFIGURED_MSG);
   }
 
   return {
     baseUrl: baseUrl.replace(/\/+$/, ''),
     token,
   };
+}
+
+/**
+ * Check whether the extension has a Kimai URL and API token configured.
+ * Useful for callers that want to skip API calls early (e.g. on first install
+ * before the user has entered credentials).
+ */
+export async function isConfigured(): Promise<boolean> {
+  const baseUrl = await kimaiBaseUrl.getValue();
+  const token = await kimaiApiToken.getValue();
+  return Boolean(baseUrl && token);
 }
 
 function buildUrl(
@@ -97,7 +109,12 @@ async function request<T>(
     return { data };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unknown error';
-    console.error(`${LOG_PREFIX} ${method} ${path} exception:`, message);
+    if (message === NOT_CONFIGURED_MSG) {
+      // Expected during first install before the user enters credentials.
+      console.debug(`${LOG_PREFIX} ${method} ${path} skipped: ${message}`);
+    } else {
+      console.error(`${LOG_PREFIX} ${method} ${path} exception:`, message);
+    }
     return { error: message };
   }
 }

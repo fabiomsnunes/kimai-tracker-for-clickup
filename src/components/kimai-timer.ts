@@ -5,7 +5,7 @@
  */
 
 import { sendMessage } from '~/lib/messages';
-import { activeTimesheet } from '~/lib/storage';
+import { activeTimesheet, kimaiBaseUrl, kimaiApiToken } from '~/lib/storage';
 
 import type { TimesheetEntry } from '~/lib/api/types';
 
@@ -183,6 +183,11 @@ export class KimaiTimer extends HTMLElement {
   };
 
   private readonly _refreshActiveTimesheets = async () => {
+    // Skip API call when extension is not yet configured (e.g. first install).
+    const baseUrl = await kimaiBaseUrl.getValue();
+    const token = await kimaiApiToken.getValue();
+    if (!baseUrl || !token) return;
+
     const result = await sendMessage({ type: 'GetActiveTimesheets' });
     if (result.data && result.data.length > 0 && result.data[0]) {
       this._activeEntry = result.data[0];

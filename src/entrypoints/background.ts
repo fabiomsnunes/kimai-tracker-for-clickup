@@ -18,6 +18,7 @@ import {
   installedProfiles,
   kimaiBaseUrl,
   lastUsedTags,
+  pinBannerDismissed,
   profileRepositoryUrl,
   recentTrackings,
   timerTemplates,
@@ -34,6 +35,17 @@ const LOG_PREFIX = '[kimai-bp:background]';
 
 export default defineBackground(() => {
   console.log(`${LOG_PREFIX} Service worker started`);
+
+  // -------------------------------------------------------------------------
+  // First-install: open options page so user can configure the extension
+  // -------------------------------------------------------------------------
+
+  browser.runtime.onInstalled.addListener((details) => {
+    if (details.reason === 'install') {
+      console.log(`${LOG_PREFIX} First install detected — opening options page`);
+      browser.runtime.openOptionsPage();
+    }
+  });
 
   /**
    * Tracks the origin of the currently active timer so we can record it
@@ -654,6 +666,44 @@ export default defineBackground(() => {
           return { data: { imported: true } };
         } catch (err: unknown) {
           return { error: err instanceof Error ? err.message : 'Failed to import settings' };
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // Pin-to-toolbar
+      // -----------------------------------------------------------------------
+
+      case 'GetPinState': {
+        try {
+          const dismissed = await pinBannerDismissed.getValue();
+          let isPinned: boolean | null = null;
+
+          // Chrome 91+ exposes getUserSettings() to check if the icon is pinned.
+          // Firefox does not support this reliably, so we guard with a try/catch.
+          try {
+            if (typeof browser.action.getUserSettings === 'function') {
+              const settings = await browser.action.getUserSettings();
+              isPinned = (settings as { isOnToolbar?: boolean }).isOnToolbar ?? null;
+            }
+          } catch {
+            // getUserSettings not available — leave isPinned as null (unknown)
+          }
+
+          return { data: { isPinned, bannerDismissed: dismissed } };
+        } catch (err: unknown) {
+          return { error: err instanceof Error ? err.message : 'Failed to get pin state' };
+        }
+      }
+
+      case 'DismissPinBanner': {
+        try {
+          await pinBannerDismissed.setValue(true);
+          console.log(`${LOG_PREFIX} Pin-to-toolbar banner dismissed`);
+          return { data: { dismissed: true } };
+        } catch (err: unknown) {
+          return {
+            error: err instanceof Error ? err.message : 'Failed to dismiss pin banner',
+          };
         }
       }
 

@@ -10,6 +10,7 @@
  */
 
 import { sendMessage } from '~/lib/messages';
+import { kimaiBaseUrl, kimaiApiToken } from '~/lib/storage';
 
 import type { TimerTemplate, Customer, Project, Activity } from '~/lib/api/types';
 
@@ -429,6 +430,11 @@ export class KimaiTemplateManager extends HTMLElement {
   }
 
   private async _loadCustomers() {
+    // Skip API call when extension is not yet configured (e.g. first install).
+    const baseUrl = await kimaiBaseUrl.getValue();
+    const token = await kimaiApiToken.getValue();
+    if (!baseUrl || !token) return;
+
     const result = await sendMessage({ type: 'FetchCustomers' });
     if (result.data) {
       this._customers = result.data;

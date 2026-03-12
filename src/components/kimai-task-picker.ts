@@ -8,6 +8,7 @@
  */
 
 import { sendMessage } from '~/lib/messages';
+import { kimaiBaseUrl, kimaiApiToken } from '~/lib/storage';
 
 import type { Customer, Project, Activity } from '~/lib/api/types';
 
@@ -104,6 +105,15 @@ export class KimaiTaskPicker extends HTMLElement {
   // Arrow field so the Firefox upgrade reaction cannot see an undefined
   // prototype method when the constructor calls it. See #7.
   private readonly _fetchCustomers = async () => {
+    // Skip API call when extension is not yet configured (e.g. first install).
+    const baseUrl = await kimaiBaseUrl.getValue();
+    const token = await kimaiApiToken.getValue();
+    if (!baseUrl || !token) {
+      this._error = 'Please configure your Kimai URL and API token in the extension settings.';
+      this._render();
+      return;
+    }
+
     this._loadingCustomers = true;
     this._error = '';
     this._render();

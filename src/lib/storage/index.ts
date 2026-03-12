@@ -156,6 +156,18 @@ export const recentTrackings = storage.defineItem<RecentTracking[]>('local:recen
 });
 
 // ---------------------------------------------------------------------------
+// Onboarding state (persisted in browser.storage.local)
+// ---------------------------------------------------------------------------
+
+/**
+ * Whether the user has dismissed the pin-to-toolbar banner.
+ * Once dismissed, the banner is never shown again.
+ */
+export const pinBannerDismissed = storage.defineItem<boolean>('local:pinBannerDismissed', {
+  defaultValue: false,
+});
+
+// ---------------------------------------------------------------------------
 // URL pattern tracking settings (persisted in browser.storage.local)
 // ---------------------------------------------------------------------------
 
