@@ -2652,3 +2652,43 @@ the CSS rule `fill: currentColor` on the parent SVG already cascades down.
 
 - `npx tsc --noEmit` — 0 errors
 - `npx eslint .` — 0 errors (only pre-existing warnings in generated coverage files)
+
+---
+
+## 2026-03-12 — Add Padding Around Injected Track Button (Issue #22)
+
+### Problem
+
+The injected track button (`.kimai-track-btn`) appeared visually attached to the
+adjacent page element (typically an issue title link). There was no spacing between
+the button and the preceding element, making the button look cramped and visually
+merged with the title text. See the screenshot in the issue comment from kevinpapst
+showing the button flush against the issue title.
+
+### Fix
+
+Added `margin-inline-start: 6px` to the `.kimai-track-btn` CSS rule in
+`src/entrypoints/content.ts`. This adds a small gap on the logical start side
+(left in LTR, right in RTL) between the button and the preceding element.
+
+**Why `margin-inline-start` instead of `margin-left`?** The logical property
+respects the page's writing direction (LTR/RTL), making the button work correctly
+on platforms that may use RTL layout. The functional result is the same as
+`margin-left` for the common LTR case.
+
+**Why 6px?** Enough to create a clear visual separation without pushing the button
+too far from the element it belongs to. Consistent with the existing `gap: 4px`
+internal spacing and `padding: 3px 8px` button dimensions.
+
+### Files Changed
+
+| File                         | Change                                           |
+| ---------------------------- | ------------------------------------------------ |
+| `src/entrypoints/content.ts` | Added `margin-inline-start: 6px` to track button |
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm format:check` — All files formatted
+- `pnpm test` — 192/192 tests pass
