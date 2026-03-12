@@ -2624,3 +2624,31 @@ Found 5 automatic `sendMessage()` call sites that fire API requests on mount:
 - `pnpm typecheck` — 0 errors
 - `pnpm lint` — 0 warnings/errors
 - `pnpm test` — 192/192 tests pass (191 existing + 1 new)
+
+---
+
+## 2026-03-12 — Replace GitHub Icon with GitLab Icon (Issue #24)
+
+### Problem
+
+The options page footer contained an inline SVG of the GitHub Octocat logo (the well-known
+`M8 0C3.58 0 0 3.58 0 8c0 3.54...` path from GitHub's Octicons set) next to the "Project"
+link. However, the link points to the GitLab repository at
+`https://gitlab.lakedrops.com/jurgenhaas/kimai-bp`. This was a branding mismatch — the wrong
+platform icon was displayed.
+
+### Fix
+
+Replaced the GitHub Octocat SVG path data in `src/components/kimai-options.ts` with the
+official GitLab tanuki (fox) logo SVG path. Changed the `viewBox` from `0 0 16 16` to
+`0 0 380 380` to match the GitLab logo's native coordinate space. The CSS already constrains
+the rendered icon to 14x14px via `.card-footer svg { width: 14px; height: 14px; }`, so the
+viewBox change has no visual size impact — the browser scales the path to fit.
+
+Added an explicit `fill="currentColor"` attribute on the path element for clarity, though
+the CSS rule `fill: currentColor` on the parent SVG already cascades down.
+
+### Verification
+
+- `npx tsc --noEmit` — 0 errors
+- `npx eslint .` — 0 errors (only pre-existing warnings in generated coverage files)
