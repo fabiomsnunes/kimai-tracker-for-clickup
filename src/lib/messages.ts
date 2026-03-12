@@ -66,7 +66,9 @@ export type MessageType =
   | 'GetRecentTrackings'
   | 'StartTimerFromRecent'
   | 'ExportSettings'
-  | 'ImportSettings';
+  | 'ImportSettings'
+  | 'GetPinState'
+  | 'DismissPinBanner';
 
 // ---------------------------------------------------------------------------
 // Request messages (sent from content/popup to background)
@@ -309,6 +311,18 @@ export interface ImportSettingsMessage {
 }
 
 // ---------------------------------------------------------------------------
+// Pin-to-toolbar messages
+// ---------------------------------------------------------------------------
+
+export interface GetPinStateMessage {
+  type: 'GetPinState';
+}
+
+export interface DismissPinBannerMessage {
+  type: 'DismissPinBanner';
+}
+
+// ---------------------------------------------------------------------------
 // Union of all request messages
 // ---------------------------------------------------------------------------
 
@@ -353,7 +367,9 @@ export type BackgroundMessage =
   | GetRecentTrackingsMessage
   | StartTimerFromRecentMessage
   | ExportSettingsMessage
-  | ImportSettingsMessage;
+  | ImportSettingsMessage
+  | GetPinStateMessage
+  | DismissPinBannerMessage;
 
 // ---------------------------------------------------------------------------
 // Response types (returned from background to caller)
@@ -401,6 +417,8 @@ export type MessageResponseMap = {
   StartTimerFromRecent: ApiResult<TimesheetEntry>;
   ExportSettings: ApiResult<SettingsExportData>;
   ImportSettings: ApiResult<{ imported: boolean }>;
+  GetPinState: ApiResult<{ isPinned: boolean | null; bannerDismissed: boolean }>;
+  DismissPinBanner: ApiResult<{ dismissed: boolean }>;
 };
 
 // ---------------------------------------------------------------------------

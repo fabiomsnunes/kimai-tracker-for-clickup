@@ -2434,3 +2434,193 @@ Changed in both `kimai-tag-input.ts` and `content.ts`.
 - `pnpm lint` — 0 warnings/errors
 - `pnpm format:check` — All files formatted
 - `pnpm test` — 191/191 tests pass
+
+---
+
+## 2026-03-12 — Pin to Toolbar After Installation (#20)
+
+### Problem
+
+The Kimai extension icon is hidden in the browser's extensions menu (the puzzle
+piece icon) after installation. For a time-tracking tool that users interact
+with constantly, the icon should be visible in the toolbar. The issue asks if we
+can pin the extension to the toolbar automatically.
+
+### Research
+
+#### Can We Pin Programmatically?
+
+**No.** Neither Chrome nor Firefox provides an API to programmatically pin an
+extension to the toolbar. Pinning is entirely user-controlled for security
+reasons (extensions cannot force UI presence).
+
+#### What APIs Are Available?
+
+| API                                | Chrome | Firefox | Purpose                            |
+| ---------------------------------- | ------ | ------- | ---------------------------------- |
+| `browser.action.getUserSettings()` | 91+    | Partial | Returns `{ isOnToolbar: boolean }` |
+| `action.onUserSettingsChanged`     | 130+   | No      | Fires when user pins/unpins        |
+| `browser.runtime.onInstalled`      | Yes    | Yes     | Detect first install               |
+
+**Chrome** can detect whether the extension is pinned via `getUserSettings()`.
+**Firefox** has `getUserSettings()` in the spec but support is incomplete — we
+guard with try/catch.
+
+### Design Decisions
+
+#### Decision 1: Open Options Page on First Install
+
+**Chosen: Use `browser.runtime.onInstalled` with `reason === 'install'` to open
+the options page on first install.**
+
+When the extension is installed for the first time, the user needs to:
+
+1. Configure their Kimai URL and API token
+2. Pin the extension to the toolbar
+
+Opening the options page immediately after install addresses point 1 and provides
+a natural opportunity to mention point 2. This is a common pattern used by
+extensions like uBlock Origin and Bitwarden.
+
+**Why options page, not a custom welcome page?** The extension already requires
+configuration (Kimai URL + API token) before it can function. Sending the user
+to the options page is the shortest path to a working setup. A separate welcome
+page would add an extra step.
+
+#### Decision 2: Pin-to-Toolbar Banner on the Options Page
+
+**Chosen: A dismissible banner at the top of the options/settings page that
+instructs users how to pin the extension.**
+
+**Why the options page, not the popup?** The user cannot open the popup unless
+they have already found the extension icon — which is exactly the problem we're
+trying to solve. On first install, we open the options page (Decision 1), so
+that's where the user will be. The banner must be there.
+
+The banner:
+
+- Appears above the settings card as a blue rounded callout
+- Uses a pushpin icon, bold heading, and clear instructions mentioning the
+  "puzzle piece icon" / extensions menu
+- Contains a dismiss button (X) that permanently hides the banner
+- Is shown when: (a) not dismissed AND (b) not pinned (or pin state unknown)
+- Once dismissed, it never appears again (persisted via `pinBannerDismissed`
+  storage flag)
+
+**Chrome behavior:** `getUserSettings()` returns `isOnToolbar: true` when pinned.
+If pinned, the banner is not shown. If unpinned, the banner appears. If the user
+pins the extension and reopens settings, the banner disappears automatically.
+
+**Firefox behavior:** `getUserSettings()` may not be available or may not return
+`isOnToolbar`. We treat this as "unknown" (`isPinned === null`) and show the banner
+once, letting the user dismiss it. This is safe — showing the banner once for
+Firefox users who might not have pinned is better than never showing it.
+
+#### Decision 3: Storage for Banner Dismissal
+
+**Chosen: `local:pinBannerDismissed` (boolean, default `false`).**
+
+Local storage (not sync) because:
+
+- Banner dismissal is a per-device UI preference, not a cross-device setting
+- Keeps sync storage small (sync has a 100KB quota)
+- If the user installs on a new device, they should see the banner there too
+
+#### Decision 4: No onUserSettingsChanged Watcher
+
+**Not implemented.** Chrome 130+ has `action.onUserSettingsChanged` which fires
+when the user pins/unpins. We could use this to auto-dismiss the banner when the
+user pins. However:
+
+- The popup is closed when the user interacts with the extensions menu to pin
+- The next time the popup opens, `getUserSettings()` will return the new state
+- Adding a watcher in the popup (short-lived) or background (persistent, for a
+  UI concern) is unnecessary complexity for no practical benefit
+
+### What Was Built
+
+#### New Message Types
+
+| Message            | Purpose                                             |
+| ------------------ | --------------------------------------------------- |
+| `GetPinState`      | Returns pin status and banner dismissal state       |
+| `DismissPinBanner` | Marks the banner as dismissed (persists in storage) |
+
+#### Modified Files
+
+| File                                 | Changes                                                                                                               |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| `src/lib/storage/index.ts`           | Added `pinBannerDismissed` storage item (`local:pinBannerDismissed`, default `false`)                                 |
+| `src/lib/messages.ts`                | Added `GetPinState` + `DismissPinBanner` message types, interfaces, response mappings                                 |
+| `src/entrypoints/background.ts`      | Added `runtime.onInstalled` listener (opens options on first install); added 2 message handlers for pin state/dismiss |
+| `src/components/kimai-options.ts`    | Added pin banner styles, async pin state check, banner rendering above settings card with dismiss                     |
+| `tests/unit/storage/storage.test.ts` | Added test for `pinBannerDismissed` storage default                                                                   |
+
+### Iteration 2: Suppress Noisy "Not Configured" Errors
+
+#### Problem
+
+After first install, the background console shows alarming `console.error` messages:
+
+```
+[kimai-bp:api] GET /customers exception: Kimai URL or API token not configured
+```
+
+This happens because the `onInstalled` handler opens the options page, and the
+`kimai-template-manager` component on that page immediately fires `FetchCustomers`
+in its `connectedCallback()`. Similarly, if the user opens the popup before
+configuring, `kimai-task-picker` (constructor) and `kimai-timer` (constructor)
+both fire API calls that fail with the same error.
+
+The error is technically expected — the API client's `getConfig()` throws when
+URL/token are missing, and `request()` catches it and returns `{ error: ... }`.
+But the catch block logs **every** exception with `console.error`, including this
+expected "not configured" case.
+
+#### Investigation
+
+Found 5 automatic `sendMessage()` call sites that fire API requests on mount:
+
+| Component                | Message Type          | Trigger             |
+| ------------------------ | --------------------- | ------------------- |
+| `kimai-task-picker`      | `FetchCustomers`      | Constructor         |
+| `kimai-template-manager` | `FetchCustomers`      | `connectedCallback` |
+| `kimai-timer`            | `GetActiveTimesheets` | Constructor         |
+| `kimai-popup`            | `TestConnection`      | `connectedCallback` |
+| `kimai-widget`           | `GetRecentTrackings`  | `connectedCallback` |
+
+`kimai-popup`'s `TestConnection` was already guarded by `this._configured`.
+`GetRecentTrackings` reads from local storage, not the API.
+
+#### Fix
+
+1. **`src/lib/api/client.ts`**: Downgraded the "not configured" log from
+   `console.error` to `console.debug` (with "skipped" wording instead of
+   "exception"). Genuine network/API errors remain as `console.error`.
+   Also exported a new `isConfigured()` helper for callers.
+
+2. **`src/components/kimai-template-manager.ts`**: `_loadCustomers()` now checks
+   `kimaiBaseUrl` and `kimaiApiToken` before sending `FetchCustomers`. Returns
+   early when not configured (silently — the template manager already silently
+   handles errors).
+
+3. **`src/components/kimai-task-picker.ts`**: `_fetchCustomers()` now checks
+   storage before making the API call. Shows a user-friendly message ("Please
+   configure your Kimai URL and API token in the extension settings.") instead
+   of the raw error.
+
+4. **`src/components/kimai-timer.ts`**: `_refreshActiveTimesheets()` now checks
+   storage before making the API call. Returns early when not configured.
+
+#### Result
+
+- No more `console.error` noise on first install or before configuration
+- Components gracefully handle the unconfigured state
+- `console.debug` still available for debugging if needed
+- All existing tests pass (192/192), TypeScript 0 errors, ESLint 0 errors
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm test` — 192/192 tests pass (191 existing + 1 new)

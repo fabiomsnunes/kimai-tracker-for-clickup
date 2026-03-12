@@ -3,7 +3,7 @@
  */
 
 import { sendMessage } from '~/lib/messages';
-import { kimaiBaseUrl, kimaiApiToken, debugMode } from '~/lib/storage';
+import { kimaiBaseUrl, kimaiApiToken, debugMode, pinBannerDismissed } from '~/lib/storage';
 
 export class KimaiOptions extends HTMLElement {
   private _baseUrl = '';
@@ -16,6 +16,7 @@ export class KimaiOptions extends HTMLElement {
 
   // DOM references
   private _shadow: ShadowRoot;
+  private _pinBannerEl: HTMLDivElement | null = null;
   private _baseUrlInput!: HTMLInputElement;
   private _apiTokenInput!: HTMLInputElement;
   private _saveBtn!: HTMLButtonElement;
@@ -33,6 +34,51 @@ export class KimaiOptions extends HTMLElement {
         display: block;
         max-width: 520px;
         width: 100%;
+      }
+
+      .pin-banner {
+        background: #eff6ff;
+        border: 1px solid #bfdbfe;
+        border-radius: 10px;
+        padding: 14px 16px;
+        margin-bottom: 16px;
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        font-size: 13px;
+        color: #1e40af;
+        line-height: 1.5;
+      }
+
+      .pin-banner-icon {
+        flex-shrink: 0;
+        font-size: 20px;
+        line-height: 1;
+        margin-top: 2px;
+      }
+
+      .pin-banner-text {
+        flex: 1;
+      }
+
+      .pin-banner-text strong {
+        font-weight: 600;
+      }
+
+      .pin-banner-dismiss {
+        flex-shrink: 0;
+        background: none;
+        border: none;
+        color: #93c5fd;
+        font-size: 16px;
+        cursor: pointer;
+        padding: 2px;
+        line-height: 1;
+        transition: color 0.15s ease;
+      }
+
+      .pin-banner-dismiss:hover {
+        color: #1e40af;
       }
 
       .card {
@@ -449,6 +495,9 @@ export class KimaiOptions extends HTMLElement {
       this._debugMode = value;
       this._debugCheckbox.checked = value;
     });
+
+    // Check if we should show the pin-to-toolbar banner
+    void this._checkPinState();
   }
 
   private _onBaseUrlInput(e: Event) {
@@ -542,6 +591,68 @@ export class KimaiOptions extends HTMLElement {
     } else {
       this._statusEl.className = 'status hidden';
       this._statusEl.textContent = '';
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Pin-to-toolbar banner
+  // ---------------------------------------------------------------------------
+
+  private async _checkPinState(): Promise<void> {
+    const result = await sendMessage({ type: 'GetPinState' });
+    if (!result.data) return;
+
+    const { isPinned, bannerDismissed } = result.data;
+
+    // Show banner if: not dismissed AND (not pinned OR pin state unknown).
+    // isPinned === null means the browser doesn't support getUserSettings
+    // (Firefox), so we show the banner once regardless.
+    if (!bannerDismissed && isPinned !== true) {
+      this._renderPinBanner();
+    }
+  }
+
+  private _renderPinBanner(): void {
+    if (this._pinBannerEl) return; // Already rendered
+
+    const banner = document.createElement('div');
+    banner.className = 'pin-banner';
+
+    const icon = document.createElement('span');
+    icon.className = 'pin-banner-icon';
+    icon.textContent = '\uD83D\uDCCC'; // pushpin emoji
+
+    const text = document.createElement('div');
+    text.className = 'pin-banner-text';
+    const strong = document.createElement('strong');
+    strong.textContent = 'Pin this extension to your toolbar';
+    text.appendChild(strong);
+    text.appendChild(
+      document.createTextNode(
+        ' for quick access to time tracking. Click the extensions menu (puzzle piece icon) in your browser toolbar and pin Kimai Time Tracker.',
+      ),
+    );
+
+    const dismissBtn = document.createElement('button');
+    dismissBtn.className = 'pin-banner-dismiss';
+    dismissBtn.textContent = '\u2715'; // X character
+    dismissBtn.title = 'Dismiss';
+    dismissBtn.addEventListener('click', () => void this._dismissPinBanner());
+
+    banner.appendChild(icon);
+    banner.appendChild(text);
+    banner.appendChild(dismissBtn);
+
+    // Insert before the first child (the card) in the shadow root
+    this._shadow.insertBefore(banner, this._shadow.querySelector('.card'));
+    this._pinBannerEl = banner;
+  }
+
+  private async _dismissPinBanner(): Promise<void> {
+    await pinBannerDismissed.setValue(true);
+    if (this._pinBannerEl) {
+      this._pinBannerEl.remove();
+      this._pinBannerEl = null;
     }
   }
 }

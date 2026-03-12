@@ -43,6 +43,7 @@ import {
   lastUsedTags,
   timerTemplates,
   recentTrackings,
+  pinBannerDismissed,
 } from '~/lib/storage';
 
 describe('Storage definitions', () => {
@@ -125,5 +126,10 @@ describe('Storage definitions', () => {
   it('should define recentTrackings with empty array default', async () => {
     const value = await recentTrackings.getValue();
     expect(value).toEqual([]);
+  });
+
+  it('should define pinBannerDismissed with false default', async () => {
+    const value = await pinBannerDismissed.getValue();
+    expect(value).toBe(false);
   });
 });
