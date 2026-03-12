@@ -293,6 +293,7 @@ function ensureTrackButtonStyles(): void {
       white-space: nowrap;
       line-height: 1.4;
       vertical-align: middle;
+      margin-inline-start: 6px;
       transition: all 0.15s ease;
     }
     .kimai-track-btn:hover {
