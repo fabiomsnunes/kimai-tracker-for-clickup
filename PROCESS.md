@@ -3101,3 +3101,68 @@ refactoring (#30). The `any` type it was suppressing no longer exists.
 - **#27** — Extract shared popup/widget logic (~150-200 lines of duplication)
 - **#26** — Split `content.ts` (1,442 lines) into smaller modules
 - **#28** — Add unit tests for components and entrypoints
+
+---
+
+## 2026-03-13 — Issue #27: Extract shared popup/widget quick-start logic
+
+_Completed in prior session — commit 3f3fd9d._
+
+Created `src/components/shared-quick-start.ts` extracting ~495 lines of
+duplicated CSS, DOM builders, and quick-start cascade logic shared between
+`kimai-popup.ts` (837→413 lines) and `kimai-widget.ts` (749→342 lines).
+
+---
+
+## 2026-03-13 — Issue #26: Split content.ts into focused sub-modules
+
+### Problem
+
+`content.ts` was 1,442 lines — a monolithic file containing the content script
+orchestrator, track button injection, a full track dialog (Shadow DOM overlay with
+cascading dropdowns, tag input, autocomplete), debug overlays, and DOM utilities.
+
+### Approach
+
+Split into 6 focused modules under `src/lib/content/`:
+
+| Module                 | Lines | Responsibility                                  |
+| ---------------------- | ----- | ----------------------------------------------- |
+| `constants.ts`         | 2     | `LOG_PREFIX` constant                           |
+| `types.ts`             | 4     | `ContentScriptCtx` type alias                   |
+| `wait-for-selector.ts` | 55    | DOM readiness helper with MutationObserver      |
+| `track-button.ts`      | 234   | Button injection, click handling, state updates |
+| `track-dialog.ts`      | 801   | Cascading dropdown dialog with Shadow DOM       |
+| `debug-overlays.ts`    | 176   | Debug overlay visualisation system              |
+
+`src/entrypoints/content.ts` is now ~170 lines — a thin orchestrator handling
+only `defineContentScript`, `injectProfileWidgets`, and `runScan`.
+
+### Key Design Decisions
+
+1. **Module-level ctx via setter**: `track-button.ts` stores the content script
+   context via `setContentScriptCtx(ctx)` called from the orchestrator's `main()`.
+   This avoids passing ctx through every function while keeping the dependency
+   explicit.
+
+2. **Files in `src/lib/content/`** (not `src/entrypoints/content/`): WXT uses
+   file-based routing for entrypoints, so placing files under `src/entrypoints/`
+   would cause WXT to detect them as separate entry points.
+
+3. **ContentScriptCtx type**: Imported from `wxt/utils/content-script-context`
+   in `types.ts` since `ContentScriptContext` is a WXT auto-import only available
+   in entrypoint files.
+
+4. **Removed unused import**: `debug-overlays.ts` had imported `matchPage` from
+   the matcher but only receives `matchResult` as a parameter — removed the
+   dead import.
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm test:unit` — 208/208 tests pass (8 test files)
+
+### Remaining Issues
+
+- **#28** — Add unit tests for components and entrypoints
