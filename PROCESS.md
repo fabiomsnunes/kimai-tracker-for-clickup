@@ -3383,3 +3383,40 @@ Added permanent coverage configuration so coverage can be measured on demand.
 High-coverage modules: `kimai-task-picker` (100%), `kimai-options` (99%),
 `kimai-tag-input` (92%), `kimai-timer` (89%), `kimai-template-manager` (86%),
 `shared-quick-start` (85%), `recent-trackings` (97%), `timer-templates` (97%).
+
+---
+
+## 2026-03-13 — Fix CI: pnpm-lock.yaml out of sync with package.json
+
+### Problem
+
+All 3 lint-stage CI jobs (`typecheck`, `lint`, `format-check`) in pipeline
+#1652361 (job IDs 2804676-2804678) failed at `pnpm install --frozen-lockfile`
+with error:
+
+```
+ERR_PNPM_OUTDATED_LOCKFILE  Cannot install with "frozen-lockfile" because
+pnpm-lock.yaml is not up to date with <ROOT>/package.json
+```
+
+The build, test, and tag stages were skipped because the lint stage failed first.
+
+### Root Cause
+
+The previous commit (`71ee336`, "chore: add vitest coverage configuration and
+test:coverage script") added `@vitest/coverage-v8` to `devDependencies` in
+`package.json` but did not regenerate `pnpm-lock.yaml`. The lockfile specifiers
+were missing the new dependency, causing `--frozen-lockfile` (CI default) to
+reject the install.
+
+### Fix
+
+Ran `pnpm install` to regenerate `pnpm-lock.yaml`. The updated lockfile includes
+`@vitest/coverage-v8@4.1.0` and all its transitive dependencies.
+
+### Files Changed
+
+| File                | Change                                                     |
+| ------------------- | ---------------------------------------------------------- |
+| `pnpm-lock.yaml`    | Added `@vitest/coverage-v8` and transitive deps (+110/-29) |
+| `package-lock.json` | Version sync from 0.1.29 to 0.2.0                          |
