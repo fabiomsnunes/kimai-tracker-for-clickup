@@ -3205,15 +3205,156 @@ Initial test run had 8 failures. Root cause: `vi.restoreAllMocks()` in `afterEac
 doesn't reset call counts on module-level `vi.mock()` functions. Changed to
 `vi.clearAllMocks()` in `beforeEach` which correctly resets call counts.
 
-### Not Covered (future work)
+### Not Covered (future work — Phase 1)
 
 - `background.ts` handler logic (closure-scoped, would require extracting into
   testable modules — see #28 issue description Phase 1)
 - Remaining web components (popup, widget, options page components)
 - Integration tests for cross-module flows
 
-### Verification
+### Verification (Phase 1)
 
 - `pnpm typecheck` — 0 errors
 - `pnpm lint` — 0 warnings/errors
 - `pnpm test:unit` — 274/274 tests pass (13 test files)
+
+---
+
+## 2026-03-13 — Issue #28 Phase 2+3: Extract Background Logic & Test Components
+
+### Goal
+
+Continue unit test expansion from Phase 1 (274 tests). Phase 2 extracts
+closure-scoped logic from `background.ts` into testable pure-function
+modules. Phase 3 tests the remaining high-value web components.
+
+### Phase 2A: Extract Modules from background.ts
+
+The `background.ts` service worker had all handler logic inside a
+`defineBackground(() => { ... })` closure. Functions like
+`recordRecentTracking()` and `getFilteredRecentTrackings()` were
+closure-scoped and untestable. Timer template CRUD was also inline.
+
+**Extracted to `src/lib/recent-trackings.ts`:**
+
+- `dedupeKey()` — generates `projectId:activityId:description` key
+- `buildRecentTracking()` — resolves names from cache, converts nulls,
+  joins tags, sets timestamp
+- `mergeRecentTracking()` — deduplicates + caps at MAX_RECENT_TRACKINGS
+- `filterRecentTrackings()` — excludes issue-origin and template-matching entries
+- `TrackingInput` interface — typed input shape
+
+**Extracted to `src/lib/timer-templates.ts`:**
+
+- `upsertTimerTemplate()` — find-by-id then replace-in-place or append
+- `deleteTimerTemplate()` — filter by id, returns new array
+
+**Design decision: Pure functions with dependency injection.**
+Rather than having these modules import WXT storage directly (which would
+require mocking `@wxt-dev/storage` in tests), the functions accept data
+as parameters. The background.ts wrapper remains thin — it reads storage,
+calls the pure function, writes the result back. This makes the core logic
+trivially testable without any mocks.
+
+**Wiring:** Updated `background.ts` to import from the new modules. The
+`recordRecentTracking` wrapper went from 45 lines to 18 lines. The
+`getFilteredRecentTrackings` wrapper went from 20 lines to 4 lines.
+Timer template handlers use `upsertTimerTemplate` and `deleteTimerTemplate`.
+
+### Phase 2B: Tests for Extracted Modules
+
+**`tests/unit/background/recent-trackings.test.ts` — 26 tests:**
+
+- `dedupeKey`: format, empty description, different projects/activities/descriptions
+- `buildRecentTracking`: name resolution, fallback names, null→empty conversion,
+  tag joining, custom vs default timestamp
+- `mergeRecentTracking`: prepend, dedup-replace, different descriptions don't dedup,
+  cap at MAX_RECENT_TRACKINGS, dedup+cap moves to front
+- `filterRecentTrackings`: no-filter case, exclude issue, exclude template match,
+  different description not excluded, undefined template description matches empty,
+  empty input, both filters combined
+
+**`tests/unit/background/timer-templates.test.ts` — 12 tests:**
+
+- `upsertTimerTemplate`: append to empty, append to existing, replace in-place,
+  preserve position, no-mutation (update), no-mutation (append)
+- `deleteTimerTemplate`: remove by id, remove only, not found, empty input,
+  no-mutation, removes all duplicates
+
+### Phase 3: Component Tests
+
+**`tests/unit/components/shared-quick-start.test.ts` — 46 tests:**
+
+- `createQuickStartState`: defaults, expanded states, independent instances
+- `buildQuickStartSection`: element types, initial hidden states, toggle callbacks
+- `buildFormSections`: element creation, description value, custom element tags,
+  textarea attributes, event wiring (task-selected, input, tags-changed)
+- `syncTimerProperties`: set all, null→undefined conversion, null element safety
+- `renderTemplateButtons`: hide/show on count, button-per-template, disabled when
+  active, error display, collapse, click handler, re-render clears old buttons
+- `renderRecentButtons`: hide/show, buttons per tracking, disabled when active,
+  error display, collapse, description vs activity fallback, click handler
+- `updateQuickStartVisibility`: show/hide based on templates/recent presence
+- `teardownQuickStartWatchers`: calls unwatch, null-safe, exactly-once
+
+**`tests/unit/components/kimai-task-picker.test.ts` — 21 tests:**
+
+- Initial render: shadow DOM, three selects, customer fetch, customer population,
+  project/activity disabled
+- Unconfigured: error on empty URL, error on empty token, no API call
+- Cascading: customer→projects, project→activities, task-selected events at each level
+- Reset: clear customer resets all, clear project resets activity, clear activity only
+- Errors: FetchCustomers error, FetchProjects error, FetchActivities error, null data
+
+Key discovery: `vi.waitFor()` with empty callback doesn't flush microtasks.
+Used `flushPromises()` (setTimeout-based) for reliable async operation flushing
+after constructor's `_fetchCustomers()` and cascade `_fetchProjects`/`_fetchActivities`.
+
+**`tests/unit/components/kimai-template-manager.test.ts` — 17 tests:**
+
+- Initial render: shadow DOM, empty state, data fetch calls, template cards, form hidden
+- Form lifecycle: open/close, add button disable/enable, form title
+- Validation: empty name, missing customer, missing project, missing activity,
+  successful save with all fields
+- Delete: sends DeleteTimerTemplate message
+- Generated ID: UUID v4 format validation (regex `^[0-9a-f]{8}-...-4...-[89ab]...$`)
+- Unconfigured: skips customer fetch when URL empty
+
+**`tests/unit/components/kimai-options.test.ts` — 21 tests:**
+
+- Initial render: shadow DOM, stored values loaded, debug mode, buttons present
+- Save: saves to storage, trailing slash stripping, success/error messages
+- Test connection: sends message, success/error display, empty fields error,
+  saves before testing
+- Debug mode: SetDebugMode message, debug-mode-changed event dispatch
+- Pin banner: show when not pinned+not dismissed, hide when pinned, hide when
+  dismissed, show when isPinned is null (Firefox), dismiss saves+removes
+
+### Test Totals
+
+| Phase        | New Tests | Cumulative |
+| ------------ | --------- | ---------- |
+| Pre-existing | 208       | 208        |
+| Phase 1      | 66        | 274        |
+| Phase 2+3    | 143       | 417        |
+
+### New Files Created
+
+- `src/lib/recent-trackings.ts` — 4 exported functions + 1 interface
+- `src/lib/timer-templates.ts` — 2 exported functions
+- `tests/unit/background/recent-trackings.test.ts` — 26 tests
+- `tests/unit/background/timer-templates.test.ts` — 12 tests
+- `tests/unit/components/shared-quick-start.test.ts` — 46 tests
+- `tests/unit/components/kimai-task-picker.test.ts` — 21 tests
+- `tests/unit/components/kimai-template-manager.test.ts` — 17 tests
+- `tests/unit/components/kimai-options.test.ts` — 21 tests
+
+### Files Modified
+
+- `src/entrypoints/background.ts` — replaced inline functions with imports
+  from `recent-trackings` and `timer-templates` modules
+
+### Verification
+
+- `npx tsc --noEmit` — 0 errors
+- `npx vitest run` — 417/417 tests pass (19 test files)

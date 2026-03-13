@@ -30,9 +30,15 @@ import { renderDescriptionTemplate, DEFAULT_DESCRIPTION_TEMPLATE } from '~/lib/t
 import { formatDateForKimai } from '~/lib/utils';
 
 import type { BackgroundMessage, MessageResponseMap } from '~/lib/messages';
-import type { RecentTracking, TrackingOrigin } from '~/lib/api/types';
-import { MAX_RECENT_TRACKINGS } from '~/lib/api/types';
+import type { TrackingOrigin } from '~/lib/api/types';
 import type { SettingsExportData } from '~/lib/storage/types';
+import {
+  buildRecentTracking,
+  mergeRecentTracking,
+  filterRecentTrackings,
+} from '~/lib/recent-trackings';
+import type { TrackingInput } from '~/lib/recent-trackings';
+import { upsertTimerTemplate, deleteTimerTemplate } from '~/lib/timer-templates';
 
 const LOG_PREFIX = '[kimai-bp:background]';
 
@@ -82,43 +88,18 @@ export default defineBackground(() => {
   /**
    * Records a completed timesheet entry as a recent tracking.
    *
-   * Resolves project/activity names from cached data. Deduplicates by
-   * project+activity+description combo (updates `lastUsed` if existing).
-   * Caps the list at {@link MAX_RECENT_TRACKINGS}.
+   * Delegates to pure functions in `~/lib/recent-trackings` for building,
+   * deduplicating, and capping the list. Only this thin wrapper interacts
+   * with WXT storage.
    */
-  async function recordRecentTracking(
-    entry: { project: number; activity: number; description: string | null; tags: string[] },
-    origin: TrackingOrigin,
-  ): Promise<void> {
+  async function recordRecentTracking(entry: TrackingInput, origin: TrackingOrigin): Promise<void> {
     try {
-      // Resolve human-readable names from cached data
       const projects = await cachedProjects.getValue();
       const activities = await cachedActivities.getValue();
 
-      const project = projects.find((p) => p.id === entry.project);
-      const activity = activities.find((a) => a.id === entry.activity);
-
-      const tracking: RecentTracking = {
-        projectId: entry.project,
-        projectName: project?.name ?? `Project #${entry.project}`,
-        activityId: entry.activity,
-        activityName: activity?.name ?? `Activity #${entry.activity}`,
-        description: entry.description ?? '',
-        tags: entry.tags.join(','),
-        origin,
-        lastUsed: new Date().toISOString(),
-      };
-
+      const tracking = buildRecentTracking(entry, origin, projects, activities);
       const existing = await recentTrackings.getValue();
-
-      // Deduplicate: same project + activity + description = same tracking
-      const dedupeKey = (t: RecentTracking): string =>
-        `${t.projectId}:${t.activityId}:${t.description}`;
-      const key = dedupeKey(tracking);
-      const filtered = existing.filter((t) => dedupeKey(t) !== key);
-
-      // Prepend new entry (most recent first), cap at max
-      const updated = [tracking, ...filtered].slice(0, MAX_RECENT_TRACKINGS);
+      const updated = mergeRecentTracking(tracking, existing);
       await recentTrackings.setValue(updated);
 
       console.log(
@@ -134,28 +115,13 @@ export default defineBackground(() => {
 
   /**
    * Returns recent trackings filtered to exclude those started via issue
-   * widgets and those that duplicate a template (same project + activity +
-   * description).
+   * widgets and those that duplicate a template.
+   * Delegates filtering logic to `~/lib/recent-trackings`.
    */
-  async function getFilteredRecentTrackings(): Promise<RecentTracking[]> {
+  async function getFilteredRecentTrackings() {
     const all = await recentTrackings.getValue();
     const templates = await timerTemplates.getValue();
-
-    return all.filter((tracking) => {
-      // Exclude issue-originated trackings
-      if (tracking.origin === 'issue') return false;
-
-      // Exclude trackings that match a template (same project + activity + description)
-      const matchesTemplate = templates.some(
-        (tpl) =>
-          tpl.projectId === tracking.projectId &&
-          tpl.activityId === tracking.activityId &&
-          (tpl.description ?? '') === tracking.description,
-      );
-      if (matchesTemplate) return false;
-
-      return true;
-    });
+    return filterRecentTrackings(all, templates);
   }
 
   // -----------------------------------------------------------------------
@@ -537,14 +503,7 @@ export default defineBackground(() => {
   ) {
     try {
       const existing = await timerTemplates.getValue();
-      const idx = existing.findIndex((t) => t.id === message.template.id);
-      let updated;
-      if (idx >= 0) {
-        updated = [...existing];
-        updated[idx] = message.template;
-      } else {
-        updated = [...existing, message.template];
-      }
+      const updated = upsertTimerTemplate(existing, message.template);
       await timerTemplates.setValue(updated);
       console.log(`${LOG_PREFIX} Saved timer template: ${message.template.name}`);
       return { data: updated };
@@ -558,7 +517,7 @@ export default defineBackground(() => {
   ) {
     try {
       const existing = await timerTemplates.getValue();
-      const updated = existing.filter((t) => t.id !== message.id);
+      const updated = deleteTimerTemplate(existing, message.id);
       await timerTemplates.setValue(updated);
       console.log(`${LOG_PREFIX} Deleted timer template: ${message.id}`);
       return { data: { deleted: true } };
