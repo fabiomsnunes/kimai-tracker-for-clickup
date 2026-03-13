@@ -2943,3 +2943,23 @@ Twig features, a lightweight template library could be added then.
 - `pnpm format:check` — All files formatted
 - `pnpm test:unit` — 208/208 tests pass (192 existing + 16 new)
 - `pnpm build:chrome` — Chrome MV3 build succeeds (307 kB total)
+
+---
+
+## 2026-03-13 — Release v0.1.29
+
+### Changes Since v0.1.28
+
+- **feat:** configurable description template for issue tracking (#21)
+- **fix:** prevent tag field dark background and keyboard leakage in inline dialog (#23)
+- **fix:** GitHub positioning issue
+- **docs:** update README with description template feature
+- **docs:** add mandatory versioning rules to AGENTS.md
+- Cleanup and chore commits
+
+### Release Actions
+
+- Bumped `package.json` version from `0.1.28` to `0.1.29`
+- Added `0.1.29` entry to `updates.json` for Firefox self-update mechanism
+- Push to `main` triggers `auto-tag` CI job which creates `v0.1.29` tag
+- Tag pipeline handles build, sign, package, and release automatically
