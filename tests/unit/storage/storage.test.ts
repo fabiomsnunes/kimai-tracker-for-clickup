@@ -39,6 +39,7 @@ import {
   debugMode,
   debugProfileYaml,
   debugMatchDomain,
+  descriptionTemplate,
   urlPatterns,
   lastUsedTags,
   timerTemplates,
@@ -106,6 +107,11 @@ describe('Storage definitions', () => {
   it('should define debugMatchDomain with empty string default', async () => {
     const value = await debugMatchDomain.getValue();
     expect(value).toBe('');
+  });
+
+  it('should define descriptionTemplate with default template', async () => {
+    const value = await descriptionTemplate.getValue();
+    expect(value).toBe('{{ issueId }} {{ issueTitle }}');
   });
 
   it('should define urlPatterns with empty array default', async () => {

@@ -168,6 +168,25 @@ export const pinBannerDismissed = storage.defineItem<boolean>('local:pinBannerDi
 });
 
 // ---------------------------------------------------------------------------
+// Description template (persisted in browser.storage.sync)
+// ---------------------------------------------------------------------------
+
+/**
+ * Global description template using Twig-like `{{ variable }}` interpolation.
+ *
+ * Available variables:
+ * - `{{ issueId }}`    — Issue/task identifier extracted from the page
+ * - `{{ issueTitle }}` — Issue/task title extracted from the page
+ * - `{{ pageUrl }}`    — Full URL of the page where tracking was started
+ *
+ * Default reproduces the original hardcoded behaviour: `{{ issueId }} {{ issueTitle }}`.
+ * Can be overridden per URL pattern via `UrlPatternEntry.descriptionTemplate`.
+ */
+export const descriptionTemplate = storage.defineItem<string>('sync:descriptionTemplate', {
+  defaultValue: '{{ issueId }} {{ issueTitle }}',
+});
+
+// ---------------------------------------------------------------------------
 // URL pattern tracking settings (persisted in browser.storage.local)
 // ---------------------------------------------------------------------------
 

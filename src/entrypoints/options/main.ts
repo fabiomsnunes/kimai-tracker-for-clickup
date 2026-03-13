@@ -6,6 +6,7 @@
 console.log('[kimai-bp:options] Loading options');
 
 import '~/components/kimai-options';
+import '~/components/kimai-description-template';
 import '~/components/kimai-template-manager';
 import '~/components/kimai-profile-manager';
 import '~/components/kimai-pattern-manager';

@@ -86,6 +86,9 @@ export function validateExportData(data: unknown): string | null {
   if (typeof obj['debugMatchDomain'] !== 'string') {
     return 'Invalid "debugMatchDomain": expected a string.';
   }
+  if ('descriptionTemplate' in obj && typeof obj['descriptionTemplate'] !== 'string') {
+    return 'Invalid "descriptionTemplate": expected a string.';
+  }
   if ('recentTrackings' in obj && !Array.isArray(obj['recentTrackings'])) {
     return 'Invalid "recentTrackings": expected an array.';
   }

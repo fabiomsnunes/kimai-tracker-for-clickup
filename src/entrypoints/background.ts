@@ -15,6 +15,7 @@ import {
   debugMatchDomain,
   debugMode,
   debugProfileYaml,
+  descriptionTemplate,
   installedProfiles,
   kimaiBaseUrl,
   lastUsedTags,
@@ -25,6 +26,7 @@ import {
   urlPatterns,
   widgetVisible,
 } from '~/lib/storage';
+import { renderDescriptionTemplate, DEFAULT_DESCRIPTION_TEMPLATE } from '~/lib/templates';
 
 import type { BackgroundMessage, MessageResponseMap } from '~/lib/messages';
 import type { RecentTracking, TrackingOrigin } from '~/lib/api/types';
@@ -395,8 +397,20 @@ export default defineBackground(() => {
         }
 
       case 'StartTrackItem': {
-        // Build a description from issue ID and title
-        const description = `${message.issueId} ${message.issueTitle}`;
+        // Resolve description template: per-pattern override > global > default
+        const patternKey = getSavePattern(message.pageUrl);
+        const storedPatterns = await urlPatterns.getValue();
+        const matchedPattern = storedPatterns.find((e) => e.pattern === patternKey);
+        const templateStr =
+          matchedPattern?.descriptionTemplate ||
+          (await descriptionTemplate.getValue()) ||
+          DEFAULT_DESCRIPTION_TEMPLATE;
+
+        const description = renderDescriptionTemplate(templateStr, {
+          issueId: message.issueId,
+          issueTitle: message.issueTitle,
+          pageUrl: message.pageUrl,
+        });
         const { settings } = message;
 
         const now = new Date();
@@ -415,13 +429,11 @@ export default defineBackground(() => {
           activeTimerOrigin = 'issue';
 
           // Save the URL pattern for future use
-          const pattern = getSavePattern(message.pageUrl);
-          const stored = await urlPatterns.getValue();
-          const updated = savePatternSettings(stored, pattern, settings);
+          const updated = savePatternSettings(storedPatterns, patternKey, settings);
           await urlPatterns.setValue(updated);
 
           console.log(
-            `${LOG_PREFIX} Started tracking "${description}" — pattern saved: ${pattern}`,
+            `${LOG_PREFIX} Started tracking "${description}" — pattern saved: ${patternKey}`,
           );
         }
 
@@ -467,6 +479,34 @@ export default defineBackground(() => {
         } catch (err: unknown) {
           return {
             error: err instanceof Error ? err.message : 'Failed to copy URL pattern',
+          };
+        }
+      }
+
+      case 'UpdatePatternDescriptionTemplate': {
+        try {
+          const stored = await urlPatterns.getValue();
+          const idx = stored.findIndex((entry) => entry.pattern === message.pattern);
+          if (idx < 0) {
+            return { error: `Pattern not found: ${message.pattern}` };
+          }
+          const updated = [...stored];
+          const entry = { ...stored[idx]! };
+          if (message.descriptionTemplate) {
+            entry.descriptionTemplate = message.descriptionTemplate;
+          } else {
+            delete entry.descriptionTemplate;
+          }
+          updated[idx] = entry;
+          await urlPatterns.setValue(updated);
+          console.log(
+            `${LOG_PREFIX} Updated description template for pattern "${message.pattern}"`,
+          );
+          return { data: { updated: true } };
+        } catch (err: unknown) {
+          return {
+            error:
+              err instanceof Error ? err.message : 'Failed to update pattern description template',
           };
         }
       }
@@ -624,6 +664,7 @@ export default defineBackground(() => {
             profileRepositoryUrl: await profileRepositoryUrl.getValue(),
             widgetVisible: await widgetVisible.getValue(),
             debugMode: await debugMode.getValue(),
+            descriptionTemplate: await descriptionTemplate.getValue(),
             timerTemplates: await timerTemplates.getValue(),
             installedProfiles: await installedProfiles.getValue(),
             urlPatterns: await urlPatterns.getValue(),
@@ -652,6 +693,9 @@ export default defineBackground(() => {
           await profileRepositoryUrl.setValue(data.profileRepositoryUrl);
           await widgetVisible.setValue(data.widgetVisible);
           await debugMode.setValue(data.debugMode);
+          if (data.descriptionTemplate !== undefined) {
+            await descriptionTemplate.setValue(data.descriptionTemplate);
+          }
           await timerTemplates.setValue(data.timerTemplates);
           await installedProfiles.setValue(data.installedProfiles);
           await urlPatterns.setValue(data.urlPatterns);

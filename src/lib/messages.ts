@@ -59,6 +59,7 @@ export type MessageType =
   | 'GetUrlPatterns'
   | 'DeleteUrlPattern'
   | 'CopyUrlPatternUp'
+  | 'UpdatePatternDescriptionTemplate'
   | 'GetTimerTemplates'
   | 'SaveTimerTemplate'
   | 'DeleteTimerTemplate'
@@ -256,6 +257,14 @@ export interface CopyUrlPatternUpMessage {
   targetPattern: string;
 }
 
+export interface UpdatePatternDescriptionTemplateMessage {
+  type: 'UpdatePatternDescriptionTemplate';
+  /** The exact URL pattern key to update. */
+  pattern: string;
+  /** The new description template string, or empty string to clear the override. */
+  descriptionTemplate: string;
+}
+
 // ---------------------------------------------------------------------------
 // Timer template messages
 // ---------------------------------------------------------------------------
@@ -360,6 +369,7 @@ export type BackgroundMessage =
   | GetUrlPatternsMessage
   | DeleteUrlPatternMessage
   | CopyUrlPatternUpMessage
+  | UpdatePatternDescriptionTemplateMessage
   | GetTimerTemplatesMessage
   | SaveTimerTemplateMessage
   | DeleteTimerTemplateMessage
@@ -409,6 +419,7 @@ export type MessageResponseMap = {
   GetUrlPatterns: ApiResult<UrlPatternEntry[]>;
   DeleteUrlPattern: ApiResult<{ deleted: boolean }>;
   CopyUrlPatternUp: ApiResult<{ copied: boolean }>;
+  UpdatePatternDescriptionTemplate: ApiResult<{ updated: boolean }>;
   GetTimerTemplates: ApiResult<TimerTemplate[]>;
   SaveTimerTemplate: ApiResult<TimerTemplate[]>;
   DeleteTimerTemplate: ApiResult<{ deleted: boolean }>;

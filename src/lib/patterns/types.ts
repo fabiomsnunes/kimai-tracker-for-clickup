@@ -56,4 +56,11 @@ export interface UrlPatternEntry {
 
   /** ISO timestamp of when these settings were last used/confirmed. */
   lastUsed: string;
+
+  /**
+   * Optional per-pattern description template override.
+   * When set, takes priority over the global `descriptionTemplate` setting.
+   * Uses the same `{{ variable }}` interpolation syntax.
+   */
+  descriptionTemplate?: string;
 }

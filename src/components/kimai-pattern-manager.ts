@@ -202,6 +202,86 @@ export class KimaiPatternManager extends HTMLElement {
         background: #bfdbfe;
       }
 
+      .template-override {
+        margin-top: 8px;
+        padding: 10px;
+        background: #fefce8;
+        border: 1px solid #fde68a;
+        border-radius: 6px;
+      }
+
+      .template-override-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 6px;
+      }
+
+      .template-override-label {
+        font-size: 11px;
+        color: #92400e;
+        font-weight: 500;
+      }
+
+      .template-override input {
+        width: 100%;
+        padding: 6px 8px;
+        border: 1px solid #fde68a;
+        border-radius: 4px;
+        font-family: 'SF Mono', 'Fira Code', 'Fira Mono', Menlo, Consolas, monospace;
+        font-size: 12px;
+        color: #1e293b;
+        background: #fff;
+      }
+
+      .template-override input:focus {
+        outline: none;
+        border-color: #f59e0b;
+        box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.15);
+      }
+
+      .template-override input::placeholder {
+        color: #94a3b8;
+        font-style: italic;
+      }
+
+      .template-override-actions {
+        display: flex;
+        gap: 6px;
+        margin-top: 6px;
+      }
+
+      .btn-save-template {
+        background: #fef3c7;
+        color: #92400e;
+        border: 1px solid #fde68a;
+      }
+
+      .btn-save-template:hover {
+        background: #fde68a;
+      }
+
+      .btn-clear-template {
+        background: #fef2f2;
+        color: #dc2626;
+        border: 1px solid #fecaca;
+      }
+
+      .btn-clear-template:hover {
+        background: #fee2e2;
+      }
+
+      .template-badge {
+        display: inline-block;
+        font-size: 10px;
+        color: #92400e;
+        background: #fef3c7;
+        padding: 1px 6px;
+        border-radius: 8px;
+        margin-left: 6px;
+        white-space: nowrap;
+      }
+
       .empty-state {
         text-align: center;
         padding: 20px;
@@ -300,6 +380,26 @@ export class KimaiPatternManager extends HTMLElement {
     }
   }
 
+  private async _updateDescriptionTemplate(pattern: string, template: string) {
+    this._statusMessage = '';
+    const result = await sendMessage({
+      type: 'UpdatePatternDescriptionTemplate',
+      pattern,
+      descriptionTemplate: template,
+    });
+    if (result.error) {
+      this._statusType = 'error';
+      this._statusMessage = `Failed to update template: ${result.error}`;
+      this._renderStatus();
+    } else {
+      this._statusType = 'success';
+      this._statusMessage = template
+        ? `Description template saved for: ${pattern}`
+        : `Description template override cleared for: ${pattern}`;
+      await this._loadPatterns();
+    }
+  }
+
   private _toggleInherit(pattern: string) {
     this._expandedPattern = this._expandedPattern === pattern ? null : pattern;
     this._renderPatternList();
@@ -387,8 +487,63 @@ export class KimaiPatternManager extends HTMLElement {
     // Meta
     const metaDiv = document.createElement('div');
     metaDiv.className = 'pattern-meta';
-    metaDiv.textContent = `Last used: ${this._formatDate(lastUsed)}`;
+    metaDiv.appendChild(document.createTextNode(`Last used: ${this._formatDate(lastUsed)}`));
+    if (entry.descriptionTemplate) {
+      const badge = document.createElement('span');
+      badge.className = 'template-badge';
+      badge.textContent = 'custom template';
+      metaDiv.appendChild(badge);
+    }
     card.appendChild(metaDiv);
+
+    // Description template override section
+    const templateSection = document.createElement('div');
+    templateSection.className = 'template-override';
+
+    const templateHeader = document.createElement('div');
+    templateHeader.className = 'template-override-header';
+    const templateLabel = document.createElement('span');
+    templateLabel.className = 'template-override-label';
+    templateLabel.textContent = 'Description template override';
+    templateHeader.appendChild(templateLabel);
+    templateSection.appendChild(templateHeader);
+
+    const templateInput = document.createElement('input');
+    templateInput.type = 'text';
+    templateInput.placeholder = 'Use global template (no override)';
+    templateInput.value = entry.descriptionTemplate ?? '';
+    templateSection.appendChild(templateInput);
+
+    const templateActions = document.createElement('div');
+    templateActions.className = 'template-override-actions';
+
+    const saveTemplateBtn = document.createElement('button');
+    saveTemplateBtn.className = 'btn-save-template btn-small';
+    saveTemplateBtn.textContent = 'Save';
+    saveTemplateBtn.disabled = true;
+    saveTemplateBtn.addEventListener('click', () => {
+      void this._updateDescriptionTemplate(pattern, templateInput.value.trim());
+    });
+    templateActions.appendChild(saveTemplateBtn);
+
+    if (entry.descriptionTemplate) {
+      const clearTemplateBtn = document.createElement('button');
+      clearTemplateBtn.className = 'btn-clear-template btn-small';
+      clearTemplateBtn.textContent = 'Clear override';
+      clearTemplateBtn.addEventListener('click', () => {
+        void this._updateDescriptionTemplate(pattern, '');
+      });
+      templateActions.appendChild(clearTemplateBtn);
+    }
+
+    templateSection.appendChild(templateActions);
+
+    templateInput.addEventListener('input', () => {
+      const hasChanged = templateInput.value.trim() !== (entry.descriptionTemplate ?? '');
+      saveTemplateBtn.disabled = !hasChanged;
+    });
+
+    card.appendChild(templateSection);
 
     // Actions
     const actionsDiv = document.createElement('div');

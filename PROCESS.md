@@ -2792,3 +2792,154 @@ Two additional changes:
 - `pnpm typecheck` — 0 errors
 - `pnpm lint` — 0 errors (3 pre-existing warnings in coverage files)
 - `pnpm test:unit` — 192/192 tests pass
+
+---
+
+## 2026-03-13 — Configurable Description Template (#21)
+
+### Problem
+
+The description generated when starting issue-based time tracking was hardcoded as
+`${issueId} ${issueTitle}` (a simple concatenation at `background.ts:399`). Users
+had no way to customise the format. The issue requested a Twig-like template system
+with a global default that can be overridden per URL pattern.
+
+The user's preferred format was:
+
+```
+Mandatory sub-activities (multi-select) depending on role or team ([#5861](https://github.com/kimai/kimai/issues/5861) in kimai/kimai)
+```
+
+Instead of the current:
+
+```
+#5861 In kimai/kimai;· whydinger opened on Mar 7, 2026 Feature Request: Mandatory sub-activities (multi-select) depending on role or team
+```
+
+### Design Decisions
+
+#### Decision 1: Template Syntax — `{{ variable }}` Interpolation
+
+**Chosen: Simple `{{ variable }}` (Twig/Mustache-style) interpolation.**
+
+The issue mentioned "Twig template" but a full Twig engine (with filters, loops,
+conditionals, blocks, inheritance) would be extreme overkill for a description
+string. The template only needs variable substitution.
+
+The implementation uses a single regex replace: `/\{\{\s*(\w+)\s*\}\}/g`. This
+handles flexible whitespace (`{{issueId}}`, `{{ issueId }}`, `{{  issueId  }}`).
+Unknown variables are left as-is so the user can see what's wrong.
+
+**Available variables:**
+
+| Variable           | Description                                     | Example value                                |
+| ------------------ | ----------------------------------------------- | -------------------------------------------- |
+| `{{ issueId }}`    | Issue/task identifier extracted from the page   | `#5861`, `kimai/kimai#5861`                  |
+| `{{ issueTitle }}` | Issue/task title extracted from the page        | `Feature Request: ...`                       |
+| `{{ pageUrl }}`    | Full URL of the page where tracking was started | `https://github.com/kimai/kimai/issues/5861` |
+
+The set of variables is deliberately small — these are the only values the extension
+has at tracking time. Additional variables (project name, customer name, etc.) are
+available from the `TrackingSettings` but were not included because:
+
+- They are selected by the user, not extracted from the page
+- They would create confusion (the "description" is about the issue, not the Kimai project)
+- They can be added later if users request them
+
+#### Decision 2: Default Template — Backwards Compatible
+
+**Chosen: `{{ issueId }} {{ issueTitle }}` as the default.**
+
+This reproduces the original hardcoded behaviour exactly. Existing users upgrading
+to this version will see no change in their descriptions until they customise the
+template.
+
+#### Decision 3: Storage — Sync for Global, Local for Per-Pattern
+
+**Global template: `sync:descriptionTemplate`** — A user preference that should
+travel across devices, like all other user settings.
+
+**Per-pattern override: `descriptionTemplate` field on `UrlPatternEntry`** — Stored
+as an optional field on the existing local URL pattern entries. When present, it
+takes priority over the global template. This allows different templates for
+different platforms (e.g., one format for GitHub, another for GitLab).
+
+**Resolution order:** per-pattern override → global template → hardcoded default.
+
+#### Decision 4: Template Editor UI — Separate Options Page Component
+
+**Chosen: `<kimai-description-template>` component placed between connection
+settings and timer templates on the options page.**
+
+The editor provides:
+
+- A monospace textarea for editing the template
+- Clickable variable chips that insert `{{ variable }}` at the cursor position
+- A live preview showing how the template renders with sample data
+- Save/Reset buttons with status feedback
+
+Placement rationale: the description template is a global setting related to how
+tracking works, so it belongs near the top of the settings page, after the
+connection settings but before the more specific timer templates.
+
+#### Decision 5: Per-Pattern Override UI — Inline in Pattern Manager
+
+**Chosen: Editable field directly in each URL pattern card.**
+
+Each pattern card in the "URL Pattern Settings" section now shows:
+
+- A "custom template" badge when an override is set
+- An input field with the current override (or placeholder text)
+- Save and Clear buttons
+
+This avoids needing a separate UI for per-pattern templates. The user can see
+and edit the override right where they see the pattern's other settings.
+
+#### Decision 6: No Full Twig Engine
+
+**Why not:** A full Twig engine (e.g., `twig.js`, ~50 KB) would add significant
+bundle size for a feature that only needs variable substitution. The regex-based
+approach is ~10 lines of code, has no dependencies, and handles all realistic
+use cases for a timesheet description.
+
+If users later need filters (`{{ issueTitle | upper }}`), conditionals, or other
+Twig features, a lightweight template library could be added then.
+
+### What Was Built
+
+#### New Files
+
+| File                                           | Purpose                                                                     |
+| ---------------------------------------------- | --------------------------------------------------------------------------- |
+| `src/lib/templates/index.ts`                   | Template rendering utility: `renderDescriptionTemplate()`, constants, types |
+| `src/components/kimai-description-template.ts` | Global template editor component for options page                           |
+| `tests/unit/templates/templates.test.ts`       | 15 tests for template rendering                                             |
+
+#### Modified Files
+
+| File                                      | Changes                                                                                                                                                          |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/lib/storage/index.ts`                | Added `descriptionTemplate` storage item (`sync:descriptionTemplate`, default `{{ issueId }} {{ issueTitle }}`)                                                  |
+| `src/lib/patterns/types.ts`               | Added optional `descriptionTemplate` field to `UrlPatternEntry`                                                                                                  |
+| `src/lib/messages.ts`                     | Added `UpdatePatternDescriptionTemplate` message type + response mapping                                                                                         |
+| `src/lib/storage/types.ts`                | Added optional `descriptionTemplate` field to `SettingsExportData`                                                                                               |
+| `src/lib/storage/validation.ts`           | Added validation for optional `descriptionTemplate` in export data                                                                                               |
+| `src/entrypoints/background.ts`           | Replaced hardcoded description with template rendering; added `UpdatePatternDescriptionTemplate` handler; updated export/import to include `descriptionTemplate` |
+| `src/components/kimai-pattern-manager.ts` | Added per-pattern description template override UI (input, save, clear, badge)                                                                                   |
+| `src/entrypoints/options/index.html`      | Added `<kimai-description-template>` element                                                                                                                     |
+| `src/entrypoints/options/main.ts`         | Import description template component                                                                                                                            |
+| `tests/unit/storage/storage.test.ts`      | Added test for `descriptionTemplate` storage item default                                                                                                        |
+
+#### New Message Types
+
+| Message                            | Purpose                                                             |
+| ---------------------------------- | ------------------------------------------------------------------- |
+| `UpdatePatternDescriptionTemplate` | Update the description template override for a specific URL pattern |
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 errors (3 pre-existing warnings in coverage files)
+- `pnpm format:check` — All files formatted
+- `pnpm test:unit` — 208/208 tests pass (192 existing + 16 new)
+- `pnpm build:chrome` — Chrome MV3 build succeeds (307 kB total)

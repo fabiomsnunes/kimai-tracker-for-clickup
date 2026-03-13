@@ -28,6 +28,8 @@ export interface SettingsExportData {
   widgetVisible: boolean;
   /** Debug mode on/off. */
   debugMode: boolean;
+  /** Global description template for issue-based tracking. */
+  descriptionTemplate?: string;
   /** Timer templates (quick-start presets). */
   timerTemplates: TimerTemplate[];
   /** Installed platform profiles (definitions + user config). */
