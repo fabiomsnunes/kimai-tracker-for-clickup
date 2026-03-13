@@ -20,7 +20,7 @@ selectors:
     issueId: 'react-app[initial-path]'
     issueTitle: '[data-testid="issue-title"]'
     itemContainer: '[data-testid="issue-viewer-container"]'
-    widgetAnchor: 'react-app[initial-path]'
+    widgetAnchor: '[data-testid="issue-title"]'
 
   # List view
   - context: list
