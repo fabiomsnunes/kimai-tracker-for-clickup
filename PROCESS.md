@@ -2692,3 +2692,103 @@ internal spacing and `padding: 3px 8px` button dimensions.
 - `pnpm lint` — 0 warnings/errors
 - `pnpm format:check` — All files formatted
 - `pnpm test` — 192/192 tests pass
+
+---
+
+## 2026-03-13 — Fix #23: Tag field broken in inline track dialog
+
+### Problem
+
+When the track dialog is opened from an inline "Track" button on a host page (e.g.
+GitHub Issues listing), the tag input field has a dark/broken background and typing in
+the tag input also triggers keystrokes in the host page's search form.
+
+The dialog works correctly when opened from the toolbar popup because that runs in the
+extension's own origin, isolated from the host page entirely.
+
+### Root Cause Analysis
+
+Three contributing factors:
+
+1. **Missing `background` on tag text input** — The `.tag-text-input` CSS rule did not
+   set an explicit `background` property. While the parent `.tags-container` has
+   `background: white`, the `<input>` element itself relies on the browser's UA
+   stylesheet which may render differently on pages with forced dark mode or
+   `color-scheme: dark`.
+
+2. **No `color-scheme` declaration** — The Shadow DOM host had `all: initial` which
+   resets inherited properties, but did not declare `color-scheme: light`. Browsers
+   that honour the host page's dark `color-scheme` can render form controls (inputs,
+   selects) with dark backgrounds and light text inside the shadow tree.
+
+3. **Keyboard event leakage** — The dialog only handled `Escape` via `keydown` on the
+   overlay. All other keyboard events (keydown, keyup, keypress) propagated out of the
+   Shadow DOM host element into the page, triggering the host page's keyboard shortcuts
+   (e.g. GitHub's `/` to focus search, `j`/`k` navigation).
+
+### Solution
+
+Three targeted CSS and event fixes in `src/entrypoints/content.ts`:
+
+| Change                                              | Detail                                                                                                                                                  |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add `color-scheme: light` to `:host`                | Forces all form controls inside the shadow tree to render in light mode, regardless of the host page's color scheme                                     |
+| Add `background: transparent` to `.tag-text-input`  | Makes the input inherit the white background from its `.tags-container` parent, preventing UA stylesheet dark backgrounds                               |
+| Stop keyboard event propagation on the host element | Adds `stopPropagation()` listeners for `keydown`, `keyup`, and `keypress` on the dialog host `<div>`, preventing keystrokes from reaching the host page |
+
+### Alternatives Considered
+
+- **Using `background: white` instead of `transparent`** — Would work but is less
+  flexible. `transparent` is correct since the parent container already has
+  `background: white` and the input should blend in.
+
+- **Stopping propagation inside the overlay only** — Insufficient because composed
+  events cross Shadow DOM boundaries. The host element is the right interception point.
+
+- **Using the `<kimai-tag-input>` reusable component instead of inline DOM** — This
+  would eliminate the code duplication, but the component was originally built with
+  Lit and the content script cannot use custom elements from Lit due to the `_$Ev`
+  lifecycle bug (documented in AGENTS.md). The current vanilla component version might
+  work, but refactoring to use it is a larger change better suited for a separate issue.
+
+### Files Changed
+
+| File                         | Change                                                           |
+| ---------------------------- | ---------------------------------------------------------------- |
+| `src/entrypoints/content.ts` | Added `color-scheme: light` to `:host` CSS rule                  |
+| `src/entrypoints/content.ts` | Added `background: transparent` to `.tag-text-input` CSS rule    |
+| `src/entrypoints/content.ts` | Added keyboard event propagation stoppers on dialog host element |
+
+### Iteration 2 — `color-scheme` must cascade into shadow tree elements
+
+The first fix applied `color-scheme: light` only to `:host`. Testing showed the tag
+input still had a dark background. Root cause: `color-scheme` on `:host` does **not**
+cascade into the shadow tree's form controls. The browser's UA stylesheet still applies
+`color-scheme`-dependent dark backgrounds to `<input>` elements.
+
+Two additional changes:
+
+1. **Added `*, *::before, *::after { color-scheme: light; }` rule** — This forces
+   `color-scheme: light` on every element inside the shadow tree, ensuring all form
+   controls (inputs, selects, buttons) render in light mode regardless of the host
+   page's color scheme.
+
+2. **Changed `.tag-text-input` background from `transparent` to `white`** —
+   `transparent` was insufficient because the UA stylesheet can apply a dark background
+   to the `<input>` element itself before `transparent` takes effect. Explicit `white`
+   is the only reliable approach.
+
+### Files Changed
+
+| File                         | Change                                                             |
+| ---------------------------- | ------------------------------------------------------------------ |
+| `src/entrypoints/content.ts` | Added `color-scheme: light` to `:host` CSS rule                    |
+| `src/entrypoints/content.ts` | Added `*, *::before, *::after` rule with `color-scheme: light`     |
+| `src/entrypoints/content.ts` | Changed `.tag-text-input` background from `transparent` to `white` |
+| `src/entrypoints/content.ts` | Added keyboard event propagation stoppers on dialog host element   |
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 errors (3 pre-existing warnings in coverage files)
+- `pnpm test:unit` — 192/192 tests pass

@@ -440,6 +440,10 @@ const DIALOG_CSS = `
     z-index: 2147483647;
     font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
     font-size: 13px;
+    color-scheme: light;
+  }
+  *, *::before, *::after {
+    color-scheme: light;
   }
   .overlay {
     position: fixed;
@@ -584,6 +588,7 @@ const DIALOG_CSS = `
     font-size: 13px;
     font-family: inherit;
     color: #1e293b;
+    background: white;
   }
   .tag-suggestions {
     position: absolute;
@@ -744,6 +749,12 @@ async function showTrackDialog(
     if (e.key === 'Escape') closeTrackDialog();
   });
   overlay.setAttribute('tabindex', '-1');
+
+  // Prevent keyboard events from leaking to the host page (e.g. GitHub
+  // keyboard shortcuts intercepting input while typing in form fields).
+  for (const eventName of ['keydown', 'keyup', 'keypress'] as const) {
+    host.addEventListener(eventName, (e) => e.stopPropagation());
+  }
 
   document.body.appendChild(host);
   activeDialogHost = host;
