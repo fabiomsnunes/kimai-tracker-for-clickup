@@ -3358,3 +3358,28 @@ after constructor's `_fetchCustomers()` and cascade `_fetchProjects`/`_fetchActi
 
 - `npx tsc --noEmit` — 0 errors
 - `npx vitest run` — 417/417 tests pass (19 test files)
+
+---
+
+## Coverage Configuration
+
+Added permanent coverage configuration so coverage can be measured on demand.
+
+### Changes
+
+- `vitest.config.ts` — added `coverage` block: v8 provider, includes `src/**/*.ts`,
+  excludes `.d.ts`, text reporter, reports to `tests/coverage/`
+- `package.json` — added `@vitest/coverage-v8` devDependency and `test:coverage` script
+
+### Baseline Metrics (417 tests)
+
+| Metric     | Coverage |
+| ---------- | -------- |
+| Statements | 41.5%    |
+| Branches   | 41.8%    |
+| Functions  | 41.3%    |
+| Lines      | 41.2%    |
+
+High-coverage modules: `kimai-task-picker` (100%), `kimai-options` (99%),
+`kimai-tag-input` (92%), `kimai-timer` (89%), `kimai-template-manager` (86%),
+`shared-quick-start` (85%), `recent-trackings` (97%), `timer-templates` (97%).

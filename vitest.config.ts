@@ -15,5 +15,12 @@ export default defineConfig({
     outputFile: {
       junit: 'test-results/junit.xml',
     },
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.ts'],
+      exclude: ['src/**/*.d.ts'],
+      reporter: ['text'],
+      reportsDirectory: 'tests/coverage',
+    },
   },
 });
