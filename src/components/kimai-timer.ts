@@ -6,6 +6,7 @@
 
 import { sendMessage } from '~/lib/messages';
 import { activeTimesheet, kimaiBaseUrl, kimaiApiToken } from '~/lib/storage';
+import { formatDateForKimai } from '~/lib/utils';
 
 import type { TimesheetEntry } from '~/lib/api/types';
 
@@ -207,8 +208,7 @@ export class KimaiTimer extends HTMLElement {
     this._error = '';
     this._render();
 
-    const now = new Date();
-    const begin = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}T${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+    const begin = formatDateForKimai(new Date());
 
     const result = await sendMessage({
       type: 'StartTimer',

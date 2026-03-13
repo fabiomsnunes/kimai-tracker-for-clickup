@@ -5,6 +5,7 @@ dist/
 .wxt/
 *.log
 .DS_Store
+.env*
 test-results/
 web-ext-artifacts/
 .gitlab-ci-local/

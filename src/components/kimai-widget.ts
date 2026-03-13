@@ -11,6 +11,7 @@ import { lastUsedTags, recentTrackings, timerTemplates, activeTimesheet } from '
 import { sendMessage } from '~/lib/messages';
 
 import type { RecentTracking, TimerTemplate } from '~/lib/api/types';
+import type { KimaiTagInputElement, KimaiTimerElement } from '~/lib/utils';
 import type { TaskSelection } from './kimai-task-picker';
 
 // Ensure sub-components are registered
@@ -350,7 +351,7 @@ export class KimaiWidget extends HTMLElement {
     // Load last-used tags and pre-populate the tag input after DOM is built
     void lastUsedTags.getValue().then((tags) => {
       this._tags = tags;
-      const tagInput = this._tagInputEl as unknown as { value: string[] };
+      const tagInput = this._tagInputEl as KimaiTagInputElement;
       tagInput.value = [...tags];
       this._syncTimerProperties();
     });
@@ -559,12 +560,7 @@ export class KimaiWidget extends HTMLElement {
 
   private readonly _syncTimerProperties = () => {
     if (!this._timerEl) return;
-    const timer = this._timerEl as unknown as {
-      projectId?: number;
-      activityId?: number;
-      description: string;
-      tags: string[];
-    };
+    const timer = this._timerEl as KimaiTimerElement;
     timer.projectId = this._projectId ?? undefined;
     timer.activityId = this._activityId ?? undefined;
     timer.description = this._description;

@@ -8,6 +8,7 @@ import { sendMessage } from '~/lib/messages';
 import { activeTimesheet, kimaiBaseUrl, recentTrackings, timerTemplates } from '~/lib/storage';
 
 import type { RecentTracking, TimesheetEntry, TimerTemplate } from '~/lib/api/types';
+import type { KimaiTimerElement } from '~/lib/utils';
 import type { TaskSelection } from './kimai-task-picker';
 
 import './kimai-timer';
@@ -442,12 +443,7 @@ export class KimaiPopup extends HTMLElement {
 
   private _syncTimerProperties(): void {
     if (!this._timerEl) return;
-    const timer = this._timerEl as unknown as {
-      projectId?: number;
-      activityId?: number;
-      description: string;
-      tags: string[];
-    };
+    const timer = this._timerEl as KimaiTimerElement;
     timer.projectId = this._projectId ?? undefined;
     timer.activityId = this._activityId ?? undefined;
     timer.description = this._description;

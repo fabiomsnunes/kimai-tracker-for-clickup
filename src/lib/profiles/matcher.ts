@@ -65,7 +65,10 @@ export function deepQuerySelector(root: Element | Document, selector: string): E
   let node: Node | null = walker.currentNode;
   while (node) {
     if (node instanceof Element && node.shadowRoot) {
-      // Recurse into the shadow root (handles nested shadow roots too)
+      // Cast ShadowRoot to Element: ShadowRoot supports querySelector/querySelectorAll
+      // (via ParentNode mixin) which is all we need. Widening the function signature
+      // to accept ShadowRoot causes infinite recursion because createTreeWalker on
+      // root.host walks back into the same shadow root.
       const found = deepQuerySelector(node.shadowRoot as unknown as Element, selector);
       if (found) return found;
     }
@@ -90,7 +93,7 @@ export function deepQuerySelectorAll(root: Element | Document, selector: string)
   let node: Node | null = walker.currentNode;
   while (node) {
     if (node instanceof Element && node.shadowRoot) {
-      // Search this shadow root and any nested shadow roots within it
+      // Cast ShadowRoot to Element: see comment in deepQuerySelector above.
       results.push(...deepQuerySelectorAll(node.shadowRoot as unknown as Element, selector));
     }
     node = walker.nextNode();

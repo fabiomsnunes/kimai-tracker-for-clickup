@@ -2963,3 +2963,141 @@ Twig features, a lightweight template library could be added then.
 - Added `0.1.29` entry to `updates.json` for Firefox self-update mechanism
 - Push to `main` triggers `auto-tag` CI job which creates `v0.1.29` tag
 - Tag pipeline handles build, sign, package, and release automatically
+
+---
+
+## 2026-03-13 — Comprehensive Code Review
+
+### Scope
+
+Full codebase review covering all 32 source files (~9,700 LOC), 8 test files
+(208 tests), CI/CD pipeline, and configuration files.
+
+### Automated Checks
+
+| Check                 | Result                                         |
+| --------------------- | ---------------------------------------------- |
+| ESLint                | PASS (0 errors, 3 warnings in generated files) |
+| TypeScript `--noEmit` | PASS (0 errors)                                |
+| Unit Tests            | PASS (208/208, 8 files, 827ms)                 |
+
+### Findings
+
+11 issues identified and filed as GitLab issues:
+
+| #   | Issue                                                                | Priority | GitLab |
+| --- | -------------------------------------------------------------------- | -------- | ------ |
+| 1   | Date formatting duplicated in 4 locations                            | High     | #25    |
+| 2   | `content.ts` too large (1,442 lines)                                 | High     | #26    |
+| 3   | Code duplication between popup and widget (~150-200 lines)           | High     | #27    |
+| 4   | No unit tests for components or entrypoints                          | High     | #28    |
+| 5   | Unpinned pnpm version in CI                                          | Medium   | #29    |
+| 6   | Large message handler in background.ts (~20 types in one function)   | Medium   | #30    |
+| 7   | `.gitignore` missing `.env*` pattern                                 | Medium   | #31    |
+| 8   | Stale `experimentalDecorators`/`useDefineForClassFields` in tsconfig | Low      | #32    |
+| 9   | `as unknown as` casts replaceable with proper interfaces             | Low      | #33    |
+| 10  | CI tag regex unanchored (pre-release tags would trigger release)     | Low      | #34    |
+| 11  | ESLint picks up generated coverage report JS files                   | Low      | #35    |
+
+### Overall Assessment
+
+The codebase is well-architected with clean separation of concerns, strict
+TypeScript compliance (zero `any` usage), consistent naming conventions, and
+a mature CI/CD pipeline. The library layer has solid test coverage. The
+primary improvement areas are code duplication (popup/widget, date formatting),
+file size (content.ts), and the absence of tests for the UI and orchestration
+layers.
+
+---
+
+## 2026-03-13 — Code Review Issue Fixes (Batch 1: Issues #25, #29-#35)
+
+### Scope
+
+Implemented fixes for 8 of the 11 code review issues in a single batch.
+
+### Completed Issues
+
+#### #32 — Remove stale `experimentalDecorators`/`useDefineForClassFields` from tsconfig
+
+Removed both options from `tsconfig.json`. These were leftover from the Lit era
+and have no effect on the vanilla web component codebase. TypeScript's defaults
+(`experimentalDecorators: false`, `useDefineForClassFields: true`) are correct.
+
+#### #31 — Add `.env*` to `.gitignore`
+
+Added `.env*` pattern to `.gitignore` to prevent accidental commits of environment
+files containing API tokens or other secrets.
+
+#### #35 — Add ESLint `ignores` for generated test artifacts
+
+Added an `ignores` block to `eslint.config.js` for `tests/coverage/**`,
+`tests/playwright-report/**`, and `tests/test-results/**`. This prevents ESLint
+from picking up generated JavaScript files in coverage reports.
+
+#### #34 — Anchor CI tag regex patterns with `$`
+
+Anchored all 5 tag regex patterns in `.gitlab-ci.yml` from `/^v\d+\.\d+\.\d+/`
+to `/^v\d+\.\d+\.\d+$/`. This prevents pre-release tags like `v1.0.0-beta.1`
+from accidentally triggering the release pipeline.
+
+#### #29 — Pin pnpm version via `packageManager` field
+
+Added `"packageManager": "pnpm@9.15.4"` to `package.json` (matching the lockfile
+version). Changed CI from `corepack prepare pnpm@latest --activate` to
+`corepack prepare --activate` so it reads the pinned version from `package.json`.
+
+#### #25 — Extract shared date formatting utility
+
+Created `src/lib/utils.ts` with `formatDateForKimai()` utility function that
+formats a `Date` as `YYYY-MM-DDThh:mm:ss` (Kimai's expected format without
+timezone). Replaced 4 duplicate inline date formatting expressions:
+
+- `background.ts` — 3 locations (StartTimer, StartTrackItem, StartTimerFromTemplate)
+- `kimai-timer.ts` — 1 location
+
+#### #30 — Extract background.ts message handler into dispatch map
+
+Refactored the monolithic ~600-line `switch` statement in `background.ts` into
+40 named handler functions with a typed dispatch map. Each message type maps to
+a dedicated `handle*()` async function. The dispatch map uses TypeScript's
+mapped types to ensure type safety — every `BackgroundMessage['type']` must have
+a corresponding handler, and each handler receives the correctly narrowed message
+type and returns the matching response type.
+
+#### #33 — Replace `as unknown as` casts with proper interfaces
+
+**Partial fix.** Replaced casts in two files:
+
+- `kimai-popup.ts` — Replaced `as unknown as { ... }` with a `KimaiTimerElement`
+  interface imported from `src/lib/utils.ts`
+- `kimai-widget.ts` — Same pattern with `KimaiTimerElement` and
+  `KimaiTagInputElement` interfaces
+
+**matcher.ts casts kept intentionally.** The `as unknown as Element` casts in
+`deepQuerySelector` and `deepQuerySelectorAll` were initially "fixed" by widening
+the function signatures to accept `ShadowRoot`. However, this caused infinite
+recursion: when `root` is a `ShadowRoot`, computing `walkRoot = root.host` gives
+the host element which contains the shadow root, so the tree walker finds the
+same shadow root again — infinite loop. The original cast is the correct approach
+because `ShadowRoot` implements `querySelector`/`querySelectorAll` (via the
+`ParentNode` mixin), which is all the function needs. Added explanatory comments
+documenting why the casts are intentional.
+
+### Additional Fix
+
+Removed an unused `eslint-disable-next-line @typescript-eslint/no-explicit-any`
+directive in `background.ts` that was left over from the handler registry
+refactoring (#30). The `any` type it was suppressing no longer exists.
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm test:unit` — 208/208 tests pass (8 test files)
+
+### Remaining Issues
+
+- **#27** — Extract shared popup/widget logic (~150-200 lines of duplication)
+- **#26** — Split `content.ts` (1,442 lines) into smaller modules
+- **#28** — Add unit tests for components and entrypoints
