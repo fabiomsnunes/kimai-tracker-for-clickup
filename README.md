@@ -14,6 +14,7 @@ Cross-browser extension for [Kimai](https://www.kimai.org/) time-tracking. Injec
 - **Cascading task picker** — Customer > Project > Activity dropdowns with data fetched from your Kimai instance
 - **Tag autocomplete** — search and add tags from your Kimai instance
 - **URL pattern memory** — remembers which customer/project/activity you used for a given URL scope and pre-fills settings on future visits
+- **Description templates** — customise how issue descriptions are generated using `{{ variable }}` placeholders (`issueId`, `issueTitle`, `pageUrl`); set a global default or override per URL pattern
 - **Profile auto-updates** — installed platform profiles are checked for updates every 6 hours
 - **Timer templates** — save named Quick Start presets (customer/project/activity/tags) for one-click timer starts; synced across devices
 - **Recent trackings** — automatically remembers your last time entries and shows them in collapsible "Recent" dropdown for quick restart
@@ -23,7 +24,7 @@ Cross-browser extension for [Kimai](https://www.kimai.org/) time-tracking. Injec
 
 ## How It Works
 
-When you visit a page on a supported platform (e.g. a GitLab issue, a GitHub issue, a Jira ticket), the content script detects the page and injects compact "Track" buttons next to each issue. Clicking a button opens a dialog to select or confirm customer/project/activity settings and starts a Kimai timer with the issue ID and title pre-filled as the description. URL pattern memory pre-fills the dialog with your last-used settings for that URL scope.
+When you visit a page on a supported platform (e.g. a GitLab issue, a GitHub issue, a Jira ticket), the content script detects the page and injects compact "Track" buttons next to each issue. Clicking a button opens a dialog to select or confirm customer/project/activity settings and starts a Kimai timer with a description generated from a configurable template (default: `{{ issueId }} {{ issueTitle }}`). URL pattern memory pre-fills the dialog with your last-used settings for that URL scope.
 
 The extension popup provides full timer controls accessible from the toolbar icon on any page: task picker, description field, tag input, start/stop, and Quick Start template buttons.
 
@@ -126,6 +127,7 @@ src/
 │   ├── kimai-task-picker.ts        # Customer > Project > Activity dropdowns
 │   ├── kimai-tag-input.ts          # Tag autocomplete input
 │   ├── kimai-options.ts            # Settings form
+│   ├── kimai-description-template.ts  # Description template editor
 │   ├── kimai-profile-manager.ts    # Profile browse/install/update UI
 │   ├── kimai-pattern-manager.ts    # URL pattern management UI
 │   ├── kimai-template-manager.ts   # Timer template CRUD UI
@@ -137,6 +139,7 @@ src/
 │   ├── messages.ts         # Typed message protocol (background <-> content/popup)
 │   ├── profiles/           # Profile parsing, matching, and management
 │   ├── patterns/           # URL pattern matching and storage
+│   ├── templates/          # Description template rendering ({{ variable }} interpolation)
 │   └── context/            # Page context analysis (stub)
 └── assets/                 # Icons
 ```
