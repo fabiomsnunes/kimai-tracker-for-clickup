@@ -3166,3 +3166,54 @@ only `defineContentScript`, `injectProfileWidgets`, and `runScan`.
 ### Remaining Issues
 
 - **#28** — Add unit tests for components and entrypoints
+
+---
+
+## 2026-03-13 — Issue #28: Add unit tests for components and content modules
+
+### Problem
+
+All 208 existing unit tests covered only library code (API client, storage,
+patterns, profiles, templates). Zero tests existed for web components,
+content script modules, or utility functions.
+
+### What We Added
+
+| Test file                                       | Tests | What's covered                                                             |
+| ----------------------------------------------- | ----- | -------------------------------------------------------------------------- |
+| `tests/unit/utils/utils.test.ts`                | 8     | `formatDateForKimai` — padding, boundaries, leap year, format              |
+| `tests/unit/components/kimai-timer.test.ts`     | 18    | Time formatting, render states, start validation, ticking, lifecycle       |
+| `tests/unit/components/kimai-tag-input.test.ts` | 24    | Value get/set, keyboard add/remove, dedup, suggestions, resilient creation |
+| `tests/unit/content/track-button.test.ts`       | 12    | Button injection placement, skip-if-exists, data attrs, active state       |
+| `tests/unit/content/wait-for-selector.test.ts`  | 4     | Immediate resolve, MutationObserver, timeout, invalidation cleanup         |
+
+**Total: 208 → 274 tests (32% increase), 8 → 13 test files.**
+
+### Key Testing Patterns Used
+
+- **jsdom environment**: Component tests use `// @vitest-environment jsdom` pragma
+- **Fake timers**: `vi.useFakeTimers()` + `vi.setSystemTime()` for deterministic
+  timer testing, `vi.advanceTimersByTime()` for debounce and interval testing
+- **Mock isolation**: `vi.clearAllMocks()` in `beforeEach` to prevent call count
+  accumulation between tests (critical for module-level `vi.mock()` setups)
+- **Type-relaxed sendMessage mock**: `sendMessage` has complex overloaded return
+  types; used `as unknown as ReturnType<typeof vi.fn<any>>` to simplify mock typing
+
+### Dead End: Accumulated Mock Calls
+
+Initial test run had 8 failures. Root cause: `vi.restoreAllMocks()` in `afterEach`
+doesn't reset call counts on module-level `vi.mock()` functions. Changed to
+`vi.clearAllMocks()` in `beforeEach` which correctly resets call counts.
+
+### Not Covered (future work)
+
+- `background.ts` handler logic (closure-scoped, would require extracting into
+  testable modules — see #28 issue description Phase 1)
+- Remaining web components (popup, widget, options page components)
+- Integration tests for cross-module flows
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 warnings/errors
+- `pnpm test:unit` — 274/274 tests pass (13 test files)
