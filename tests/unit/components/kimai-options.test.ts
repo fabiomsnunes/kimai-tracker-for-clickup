@@ -16,7 +16,6 @@ const mockSetBaseUrl = vi.fn();
 const mockGetApiToken = vi.fn();
 const mockSetApiToken = vi.fn();
 const mockGetDebugMode = vi.fn();
-const mockSetDebugMode = vi.fn();
 const mockDebugWatch = vi.fn();
 const mockSetPinDismissed = vi.fn();
 
