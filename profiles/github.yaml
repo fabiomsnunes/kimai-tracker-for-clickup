@@ -5,7 +5,7 @@ id: github
 name: GitHub
 platform: GitHub
 platformVersionMin: '2024.1'
-profileVersion: '1.0.0'
+profileVersion: '1.0.1'
 description: >
   Detects issues on GitHub issue list and detail pages.
   Extracts issue numbers and titles for time tracking.
