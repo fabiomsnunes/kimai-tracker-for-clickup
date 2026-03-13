@@ -16,7 +16,7 @@ profiles:
   - id: github
     name: GitHub
     description: 'Detects issues on GitHub issue list and detail pages.'
-    profileVersion: '1.0.0'
+    profileVersion: '1.0.1'
     platform: GitHub
     platformVersionMin: '2024.1'
     domains:
