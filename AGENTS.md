@@ -27,6 +27,7 @@ Load the skill first, then follow its instructions for the task at hand. No exce
 
 - Do NOT bump `package.json` version as part of bug fixes, features, or any other work.
 - Do NOT create git tags manually.
+- Do NOT modify `updates.json` when tagging a new release. The CI/CD pipeline generates and updates this file automatically as part of the release process.
 - Only bump the version when the user says something like "release", "bump version", "create a new release", or "tag a new version".
 
 ## CI/CD Pipeline Trust
@@ -53,9 +54,21 @@ Injects Shadow DOM widgets into web pages for starting/stopping timesheets via t
 - **Linting:** ESLint + Prettier
 - **State:** @wxt-dev/storage for cross-context persistence, reactive state via storage watchers for UI
 
+## Remote npm Skill (Mandatory)
+
+**Always load the `remote-npm` skill** before running any npm, npx, pnpm, or Node.js command. Never run these directly on the host. The skill handles syncing files to a remote Docker host and executing commands there.
+
+This project has no `ui/` subdirectory — the project root is the working directory. Set the environment variable to tell the skill:
+
+```bash
+export LOCAL_UI_DIR=.
+```
+
+This must be set before invoking the `remote-npm.sh` wrapper script so it syncs the project root instead of looking for a `ui/` directory.
+
 ## Commands
 
-For all commands, always use docker to run them. This avoids the need to install Node/npm locally. Try using existing images instead of building your own.
+All commands below must be executed via the `remote-npm` skill (see above). Never run npm/pnpm/npx directly on the host.
 
 ### Build & Dev Commands
 
@@ -217,4 +230,5 @@ export class KimaiTimer extends LitElement {
 - Conventional commits: `feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`.
 - One logical change per commit.
 - Branch naming: `feat/description`, `fix/description`, `refactor/description`.
+- **Fork-based workflow (MANDATORY):** When working on issues, always create a fork and submit changes via a Merge Request. Never push directly to the main repository. Use the `gitlab` skill to create forks and MRs.
 - **After finishing a feature or merging an MR**, always switch back to `main` and pull the latest from the remote (`git checkout main && git pull`). Never start new work from a stale feature branch.
