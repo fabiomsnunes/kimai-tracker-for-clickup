@@ -91,8 +91,8 @@ describe('waitForSelector', () => {
 
     expect(resolved).toBe(false);
 
-    // Advance past the 15-second timeout
-    await vi.advanceTimersByTimeAsync(15_000);
+    // Advance past the 5-second timeout
+    await vi.advanceTimersByTimeAsync(5_000);
     await promise;
 
     expect(resolved).toBe(true);
