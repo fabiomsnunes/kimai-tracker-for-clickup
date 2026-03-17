@@ -34,9 +34,9 @@ export interface ProfileSelectors {
 
   /**
    * If this CSS selector matches any element, the page contains trackable items.
-   * This is the "gate" — if it doesn't match, the plugin ignores the page.
-   * Each context has its own gate; the matcher uses the first context whose
-   * gate matches.
+   * This is the "gate" — if it doesn't match, the context is skipped.
+   * Each context has its own gate; the matcher scans ALL contexts whose
+   * gate matches and collects items from each.
    */
   isSupported: string;
 
@@ -121,8 +121,10 @@ export interface ProfileDefinition {
    * CSS selector sets for page detection and data extraction.
    *
    * Each entry targets a different page context (e.g. detail view, list view).
-   * The matcher tries each set in order and uses the first one whose
-   * `isSupported` gate matches the current page.
+   * The matcher scans ALL contexts whose `isSupported` gate matches the
+   * current page and collects items from each. This handles pages where
+   * multiple contexts are visible simultaneously (e.g. an issue list with
+   * a detail sidebar open). Duplicate containers are deduplicated.
    */
   selectors: ProfileSelectors[];
 }

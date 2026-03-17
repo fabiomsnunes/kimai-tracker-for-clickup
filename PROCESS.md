@@ -3420,3 +3420,109 @@ Ran `pnpm install` to regenerate `pnpm-lock.yaml`. The updated lockfile includes
 | ------------------- | ---------------------------------------------------------- |
 | `pnpm-lock.yaml`    | Added `@vitest/coverage-v8` and transitive deps (+110/-29) |
 | `package-lock.json` | Version sync from 0.1.29 to 0.2.0                          |
+
+---
+
+## 2026-03-17 — Fix: Widget Not Shown in GitLab Sidebar (#36)
+
+### Problem
+
+In GitLab, when viewing an issue list or Kanban board and clicking an issue, the
+work item detail opens in a sidebar panel (the "contextual panel"). This sidebar
+is rendered dynamically by GitLab's Vue framework without a full page load or URL
+change. The extension's tracking widgets were not injected into the sidebar content.
+
+### Root Cause Analysis
+
+Two issues combined to prevent widget injection in the sidebar:
+
+1. **"First match wins" matcher logic.** The `matchPage()` function tried each
+   selector context in order and returned as soon as the first context produced
+   items. When the issue list was visible AND the sidebar was open, the "detail"
+   context's `isSupported` gate (`.work-item-router-view`) matched first. If it
+   found items in the sidebar's `[data-testid="detail-wrapper"]`, it returned
+   only those items — never scanning the "list" context. Conversely, if the
+   sidebar content hadn't finished rendering, the detail context found containers
+   but no extractable data, fell through to the list context, and returned only
+   list items. The sidebar detail was never re-checked.
+
+2. **Insufficient retry timing for SPA-rendered content.** The MutationObserver
+   debounce (300ms) was often too short for GitLab's Vue rendering pipeline to
+   fully populate the sidebar's inner content (issue title, ID, etc.). The first
+   scan found empty containers, and no subsequent mutations triggered a re-scan
+   because Vue's internal rendering doesn't always produce additional `childList`
+   mutations visible to an observer on `document.body`.
+
+### Design Decisions
+
+#### Decision 1: Scan ALL Matching Contexts (Not First Match Wins)
+
+**Changed `matchPage()` to iterate over all selector contexts and collect items
+from every context whose `isSupported` gate matches.**
+
+Previously, the function used a "first match wins" strategy — the first context
+that matched AND produced items was returned immediately. This was correct for
+pages with a single visible context but incorrect when multiple contexts are
+visible simultaneously (e.g. GitLab's issue list + sidebar detail panel).
+
+The new approach:
+
+- Iterates over all contexts
+- Collects items from every matching context
+- Deduplicates by container element (if the same DOM element matches in multiple
+  contexts, only the first context's match is kept)
+- Returns a combined context label (e.g. `"detail+list"`) for logging
+- Returns null only if NO context produced ANY items
+
+This is backwards-compatible: when only one context matches (the common case),
+behavior is identical. The change only affects pages where multiple contexts
+are visible simultaneously.
+
+#### Decision 2: Delayed Re-Scan After MutationObserver Fire
+
+**Added an 800ms retry timer after each MutationObserver-triggered scan.**
+
+SPA frameworks like GitLab's Vue often render in stages:
+
+1. Container/wrapper elements are added to the DOM (triggers MutationObserver)
+2. Inner content (titles, IDs, buttons) is rendered asynchronously by Vue's
+   reactivity system in subsequent microtasks
+
+The first scan (after the 300ms debounce) may find containers but not yet have
+extractable content. The 800ms retry gives Vue time to complete rendering.
+
+**Why not a longer debounce?** A longer debounce would delay injection for ALL
+DOM changes, including simple list updates where items are immediately available.
+The two-phase approach (quick scan + delayed retry) gives fast injection for
+simple cases while still catching late-rendered content.
+
+**Why not waitForSelector inside runScan?** `waitForSelector` is a one-shot
+promise that blocks the entire injection pipeline. Using it inside `runScan`
+would create complex async flows and potential race conditions with the
+MutationObserver. A simple `setTimeout` retry is more robust and easier to
+reason about.
+
+### What Was Changed
+
+#### Modified Files
+
+| File                                  | Changes                                                                |
+| ------------------------------------- | ---------------------------------------------------------------------- |
+| `src/lib/profiles/matcher.ts`         | Changed `matchPage()` from first-match-wins to scan-all-contexts logic |
+| `src/entrypoints/content.ts`          | Added 800ms retry timer after MutationObserver-triggered scans         |
+| `src/lib/profiles/types.ts`           | Updated JSDoc comments to reflect scan-all-contexts behavior           |
+| `tests/unit/profiles/matcher.test.ts` | Updated multi-context test, added 2 new tests (dedup + GitLab sidebar) |
+
+### New Tests
+
+| Test                                                                        | Purpose                                                                 |
+| --------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `should collect items from all matching contexts`                           | Verifies both detail and list contexts contribute items when both match |
+| `should deduplicate items when same container matches in multiple contexts` | Ensures a container matched by two contexts only appears once           |
+| `should find sidebar detail AND list items simultaneously (GitLab sidebar)` | End-to-end test simulating GitLab's list+sidebar DOM structure          |
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 errors (on changed files)
+- `pnpm test` — 419/419 tests pass (417 existing + 2 new)
