@@ -3525,73 +3525,29 @@ reason about.
 
 - `pnpm typecheck` — 0 errors
 - `pnpm lint` — 0 errors (on changed files)
-- `pnpm test` — 419/419 tests pass (417 existing + 2 new)
+- `pnpm test` — 419/419 tests pass
 
 ---
 
-## 2026-03-17 — Fix: Console Errors on Non-Issue Pages (#37)
+## 2026-03-17 — Release v0.2.1 (Patch)
 
-### Problem
+### Changes Since v0.2.0
 
-Users reported `console.warn` messages appearing on every page of a matched
-domain (e.g., GitLab login page, GitHub login page) that does not contain
-trackable items:
+Two bug fixes:
 
-```
-[kimai-bp:content] Timed out waiting for ".work-item-router-view,..." — scanning anyway
-```
+1. **#36 — fix: scan all matching contexts for widget injection** — The content script
+   was only injecting widgets from the first matching profile context. Now scans all
+   matching contexts, collecting items from each. Fixes GitLab sidebar + list views
+   not both receiving track buttons.
 
-These messages appeared in the browser console as warnings, giving the
-impression of errors even though the behavior was expected and correct.
-
-### Root Cause
-
-The content script runs on `<all_urls>`. When a profile matches the domain
-(e.g., `gitlab.lakedrops.com` matches the GitLab profile), the extension
-calls `waitForSelector()` with the profile's gate selectors (e.g.,
-`.work-item-router-view` for GitLab, `[data-testid="issue-title"]` for
-GitHub). On pages that don't have trackable items (login pages, settings,
-dashboards, merge request pages, etc.), the gate selectors never appear in
-the DOM. After 15 seconds, the function logged a `console.warn` and resolved
-anyway.
-
-Two issues:
-
-1. **Wrong log level.** A timeout on a non-issue page is the _normal, expected_
-   outcome — not a warning. The `console.warn` made it appear as an error in
-   the browser console.
-
-2. **Excessive timeout.** 15 seconds of MutationObserver activity on every
-   non-issue page of a matched domain is wasteful. The gate element on
-   matching SPA pages typically appears within 1-2 seconds.
-
-### Fix
-
-Two changes in `src/lib/content/wait-for-selector.ts`:
-
-1. **Reduced timeout from 15s to 5s.** On matching SPA pages, the gate
-   element appears within 1-2 seconds. 5 seconds is generous enough for
-   slow connections while reducing the penalty on non-issue pages from
-   15 seconds of DOM observation to 5 seconds.
-
-2. **Downgraded log from `console.warn` to `console.debug`.** A timeout is
-   the normal flow for pages without trackable items. `console.debug` is
-   appropriate — it's visible when needed for debugging but doesn't pollute
-   the console with false warnings.
-
-The log message was also changed from the misleading "Timed out waiting for
-..." to the clearer "Gate selector not found after 5000ms — page has no
-trackable items".
-
-### Files Changed
-
-| File                                           | Changes                                                 |
-| ---------------------------------------------- | ------------------------------------------------------- |
-| `src/lib/content/wait-for-selector.ts`         | Timeout 15s→5s, `console.warn`→`console.debug`, message |
-| `tests/unit/content/wait-for-selector.test.ts` | Updated timeout assertion from 15s to 5s                |
+2. **#37 — fix: reduce gate selector timeout and downgrade log level** — The gate
+   selector wait timeout was 15 seconds, causing long delays on non-matching pages.
+   Reduced to 5 seconds and downgraded the "not found" log from `console.warn` to
+   `console.debug` to avoid false warnings in the console.
 
 ### Verification
 
 - `pnpm typecheck` — 0 errors
-- `pnpm lint` — 0 errors (on changed files)
+- `pnpm lint` — 0 errors (on source files)
 - `pnpm test` — 419/419 tests pass
+- Version bumped from `0.2.0` → `0.2.1` in `package.json`
