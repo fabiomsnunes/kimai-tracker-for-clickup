@@ -658,12 +658,14 @@ describe('Profile page matcher', () => {
       expect(result).toBeNull();
     });
 
-    it('should prefer the first matching context when multiple could match', () => {
+    it('should collect items from all matching contexts', () => {
       document.body.innerHTML = `
         <div class="detail-view">
-          <div class="list-view">
-            <span class="detail-id">#99</span>
-            <span class="detail-title">Detail title</span>
+          <span class="detail-id">#99</span>
+          <span class="detail-title">Detail title</span>
+        </div>
+        <div class="list-view">
+          <div class="list-item">
             <span class="list-id">#1</span>
             <span class="list-title">List title</span>
           </div>
@@ -682,13 +684,16 @@ describe('Profile page matcher', () => {
           isSupported: '.list-view',
           issueId: '.list-id',
           issueTitle: '.list-title',
-          itemContainer: '.list-view',
+          itemContainer: '.list-item',
         },
       ]);
 
       const result = matchPage(profile);
-      expect(result?.context).toBe('detail');
+      // Both contexts match and contribute items — combined context label
+      expect(result?.context).toBe('detail+list');
+      expect(result?.items).toHaveLength(2);
       expect(result?.items[0]?.issueId).toBe('#99');
+      expect(result?.items[1]?.issueId).toBe('#1');
     });
 
     it('should fall through to next context when gate matches but no items found', () => {
@@ -724,6 +729,97 @@ describe('Profile page matcher', () => {
       expect(result?.context).toBe('list');
       expect(result?.items).toHaveLength(1);
       expect(result?.items[0]?.issueId).toBe('#5');
+    });
+
+    it('should deduplicate items when same container matches in multiple contexts', () => {
+      document.body.innerHTML = `
+        <div class="view">
+          <div class="item">
+            <span class="id-a">#1</span>
+            <span class="id-b">#1</span>
+            <span class="title">Same item</span>
+          </div>
+        </div>
+      `;
+
+      const profile = makeMultiContextProfile([
+        {
+          context: 'first',
+          isSupported: '.view',
+          issueId: '.id-a',
+          issueTitle: '.title',
+          itemContainer: '.item',
+        },
+        {
+          context: 'second',
+          isSupported: '.view',
+          issueId: '.id-b',
+          issueTitle: '.title',
+          itemContainer: '.item',
+        },
+      ]);
+
+      const result = matchPage(profile);
+      // Same container element — only matched once (by the first context)
+      expect(result?.items).toHaveLength(1);
+      expect(result?.context).toBe('first');
+    });
+
+    it('should find sidebar detail AND list items simultaneously (GitLab sidebar)', () => {
+      // Simulates GitLab: issue list in main panel + issue detail in sidebar
+      document.body.innerHTML = `
+        <div class="static-panel">
+          <div class="work-item-router-view">
+            <div class="issuable-container" data-testid="issuable-container">
+              <span data-testid="issuable-reference">#10</span>
+              <a data-testid="issuable-title">First issue</a>
+            </div>
+            <div class="issuable-container" data-testid="issuable-container">
+              <span data-testid="issuable-reference">#11</span>
+              <a data-testid="issuable-title">Second issue</a>
+            </div>
+          </div>
+        </div>
+        <div class="contextual-panel">
+          <div class="work-item-router-view">
+            <div data-testid="detail-wrapper">
+              <button data-testid="copy-reference-action" data-clipboard-text="project#10">Copy</button>
+              <h1 data-testid="work-item-title">First issue</h1>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const profile = makeMultiContextProfile([
+        {
+          context: 'detail',
+          isSupported: '.work-item-router-view',
+          issueId: '[data-testid="copy-reference-action"][data-clipboard-text]',
+          issueTitle: '[data-testid="work-item-title"]',
+          itemContainer: '[data-testid="detail-wrapper"]',
+          widgetAnchor: '[data-testid="work-item-title"]',
+        },
+        {
+          context: 'list',
+          isSupported: '.work-item-router-view',
+          issueId: '[data-testid="issuable-reference"]',
+          issueTitle: '[data-testid="issuable-title"]',
+          itemContainer: '[data-testid="issuable-container"]',
+          widgetAnchor: '[data-testid="issuable-title"]',
+        },
+      ]);
+
+      const result = matchPage(profile);
+      expect(result).not.toBeNull();
+      // All 3 items found: 1 detail + 2 list items
+      expect(result?.items).toHaveLength(3);
+      expect(result?.context).toBe('detail+list');
+      // Detail item from sidebar
+      expect(result?.items[0]?.issueId).toBe('project#10');
+      expect(result?.items[0]?.issueTitle).toBe('First issue');
+      // List items from main panel
+      expect(result?.items[1]?.issueId).toBe('#10');
+      expect(result?.items[2]?.issueId).toBe('#11');
     });
 
     it('should report context as "default" when no context label is set', () => {

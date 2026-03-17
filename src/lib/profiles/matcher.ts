@@ -189,24 +189,30 @@ function findAnchor(container: Element, selectors: ProfileSelectors): Element {
 /**
  * Match the current page against a profile's selector contexts.
  *
- * Tries each selector set in order. The first context whose `isSupported`
- * gate matches the current page is used for item extraction. Returns null
- * if no context matches or no trackable items are found.
+ * Scans ALL contexts whose `isSupported` gate matches the current page and
+ * merges their items. This handles scenarios where multiple contexts are
+ * visible simultaneously (e.g. an issue list with a detail sidebar panel).
+ *
+ * Returns null if no context matches or no trackable items are found.
  */
 export function matchPage(profile: InstalledProfile): PageMatchResult | null {
   const { selectors: contexts } = profile.definition;
 
-  // Try each context in order — first match wins
+  const allItems: PageMatchItem[] = [];
+  const matchedContexts: string[] = [];
+
+  // Scan every context whose gate matches — collect items from all of them.
+  // This handles pages where multiple contexts are visible simultaneously
+  // (e.g. GitLab issue list with a detail sidebar panel open).
   for (const selectors of contexts) {
     const supportedElement = deepQuerySelector(document, selectors.isSupported);
     if (!supportedElement) continue;
 
     const ctxLabel = selectors.context ?? 'default';
+    const itemCountBefore = allItems.length;
     console.log(
       `${LOG_PREFIX} Page matched profile "${profile.definition.id}" context "${ctxLabel}" — scanning for items`,
     );
-
-    const items: PageMatchItem[] = [];
 
     if (selectors.itemContainer) {
       // Multi-item mode: find all containers and extract data from each
@@ -219,9 +225,12 @@ export function matchPage(profile: InstalledProfile): PageMatchResult | null {
         // Skip items where we couldn't extract meaningful data
         if (!issueId && !issueTitle) continue;
 
+        // Skip duplicate items (same container already matched by an earlier context)
+        if (allItems.some((existing) => existing.containerElement === container)) continue;
+
         const anchor = findAnchor(container, selectors);
 
-        items.push({
+        allItems.push({
           issueId,
           issueTitle,
           containerElement: container,
@@ -234,34 +243,37 @@ export function matchPage(profile: InstalledProfile): PageMatchResult | null {
       const issueTitle = extractValue(document.body, selectors.issueTitle);
 
       if (issueId || issueTitle) {
-        const anchor = deepQuerySelector(document, selectors.issueId) ?? supportedElement;
+        // Skip if single-item context already contributed an item
+        if (!allItems.some((existing) => existing.containerElement === document.body)) {
+          const anchor = deepQuerySelector(document, selectors.issueId) ?? supportedElement;
 
-        items.push({
-          issueId,
-          issueTitle,
-          containerElement: document.body,
-          anchorElement: anchor,
-        });
+          allItems.push({
+            issueId,
+            issueTitle,
+            containerElement: document.body,
+            anchorElement: anchor,
+          });
+        }
       }
     }
 
-    if (items.length === 0) {
-      console.log(
-        `${LOG_PREFIX} No trackable items found in context "${ctxLabel}" — trying next context`,
-      );
-      continue;
+    if (allItems.length > itemCountBefore) {
+      matchedContexts.push(ctxLabel);
+    } else {
+      console.log(`${LOG_PREFIX} No new trackable items found in context "${ctxLabel}"`);
     }
-
-    console.log(
-      `${LOG_PREFIX} Found ${String(items.length)} trackable item(s) in context "${ctxLabel}"`,
-    );
-
-    return {
-      profileId: profile.definition.id,
-      context: ctxLabel,
-      items,
-    };
   }
 
-  return null;
+  if (allItems.length === 0) return null;
+
+  const contextLabel = matchedContexts.join('+');
+  console.log(
+    `${LOG_PREFIX} Found ${String(allItems.length)} trackable item(s) in context "${contextLabel}"`,
+  );
+
+  return {
+    profileId: profile.definition.id,
+    context: contextLabel,
+    items: allItems,
+  };
 }

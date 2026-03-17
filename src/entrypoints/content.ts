@@ -108,11 +108,20 @@ async function injectProfileWidgets(
   // injecting track buttons so our own DOM changes don't trigger re-scans
   // (which would cause the Lit _$Ev lifecycle error).
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
   const observer = new MutationObserver(() => {
     if (debounceTimer) clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => {
       runScan(profile, isDebug, observer);
+      // Schedule a delayed re-scan: SPA frameworks (e.g. GitLab's Vue) often
+      // render containers first, then populate child content asynchronously.
+      // The first scan may find empty containers; the retry catches the
+      // fully-rendered content (e.g. sidebar detail panels).
+      if (retryTimer) clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => {
+        runScan(profile, isDebug, observer);
+      }, 800);
     }, 300);
   });
 
@@ -147,6 +156,7 @@ async function injectProfileWidgets(
   ctx.onInvalidated(() => {
     observer.disconnect();
     if (debounceTimer) clearTimeout(debounceTimer);
+    if (retryTimer) clearTimeout(retryTimer);
     unwatchStorage();
   });
 }
