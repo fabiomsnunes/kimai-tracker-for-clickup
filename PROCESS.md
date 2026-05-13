@@ -3551,3 +3551,125 @@ Two bug fixes:
 - `pnpm lint` — 0 errors (on source files)
 - `pnpm test` — 419/419 tests pass
 - Version bumped from `0.2.0` → `0.2.1` in `package.json`
+
+---
+
+## 2026-05-13 — #38 Make number of recent items configurable
+
+### Problem
+
+The "Recent" quick-start dropdown in popup/widget is hardcoded at
+`MAX_RECENT_TRACKINGS = 5` in `src/lib/api/types.ts`. The issue reporter (the
+project owner himself) does many different things and frequently wants
+quicker re-access to 10+ previously stopped trackings.
+
+Secondary concern raised in the issue: when the list grows, the dropdown
+becomes too tall and hurts usability. The author asks whether the list can
+be scrollable *inside* the already-scrollable popup/widget.
+
+### Decisions
+
+1. **New user-configurable setting `maxRecentTrackings`** stored in
+   `browser.storage.sync` (preference syncs across devices like other
+   user settings such as `widgetVisible`, `descriptionTemplate`).
+2. **Default = 10** (matches the issue author's stated need: "at least 10
+   or even more"). **Range = 3–50** (lower bound keeps the section useful,
+   upper bound prevents storage bloat and dropdown abuse).
+3. **Cap enforced at storage time** in `mergeRecentTracking`. Pass the cap
+   as a parameter to keep the function pure and unit-testable.
+4. **Hot-truncate** the stored list when the user lowers the setting, so
+   the persisted data immediately respects the new cap.
+5. **New options page section** `kimai-recent-trackings-settings`, modeled
+   on `kimai-description-template` (compact card with numeric input + Save
+   button, status pill, watcher for external changes).
+6. **Scrollable dropdown** via a new `.recent-buttons-scroll` CSS modifier
+   applied to the recent buttons container. `max-height: 280px` (~7 rows
+   visible at once) with `overflow-y: auto`. Templates dropdown remains
+   un-scrolled — issue specifically about recent items.
+7. **Include in export/import** so the user setting is preserved alongside
+   their other prefs.
+8. **Keep `MAX_RECENT_TRACKINGS` as the hard upper safety cap (50)** —
+   rename concept to "default" + "absolute max" so existing tests stay
+   meaningful and the storage layer never accepts more than 50 even if
+   the setting is corrupted.
+
+### Considered Alternatives
+
+| Option                                 | Why rejected                                                    |
+| -------------------------------------- | --------------------------------------------------------------- |
+| Just bump default to 10, skip setting  | Doesn't address "configurable" — leaves the issue half-fixed    |
+| Setting without scrollable dropdown    | User explicitly raised usability concern when list grows large  |
+| Apply cap only at render time          | Would let storage grow unbounded; wasteful on browser.storage   |
+| Store cap in `local:` rather than `sync:` | User preference; deserves cross-device sync                  |
+
+### TDD Order
+
+1. Tests for `mergeRecentTracking(tracking, existing, max)` accepting a cap.
+2. Tests for `validateExportData` allowing optional `maxRecentTrackings`.
+3. Then implement: storage key → mergeRecentTracking signature → background
+   handler + truncate-on-change → settings component → scrollable CSS.
+
+### What Was Changed
+
+#### Library changes
+
+| File                                 | Change                                                                                                                                                                       |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/lib/api/types.ts`               | Replaced single `MAX_RECENT_TRACKINGS = 5` with `DEFAULT_MAX_RECENT_TRACKINGS = 10`, `MIN_RECENT_TRACKINGS = 3`, `MAX_RECENT_TRACKINGS_HARD_LIMIT = 50`.                       |
+| `src/lib/recent-trackings.ts`        | `mergeRecentTracking` now takes a `max` parameter (clamped via `clampMaxRecentTrackings`). Added `truncateRecentTrackings` and `clampMaxRecentTrackings` helpers.             |
+| `src/lib/storage/index.ts`           | New `sync:maxRecentTrackings` storage item with default 10.                                                                                                                  |
+| `src/lib/storage/types.ts`           | Added optional `maxRecentTrackings?: number` to `SettingsExportData`.                                                                                                        |
+| `src/lib/storage/validation.ts`      | Added validation for optional `maxRecentTrackings` field (must be finite number).                                                                                            |
+
+#### Background changes
+
+| File                              | Change                                                                                                                                                                |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/entrypoints/background.ts`   | Reads cap from storage, passes to `mergeRecentTracking`. Added a `maxRecentTrackings.watch` that immediately truncates persisted entries when the user lowers the cap. Export/import now round-trips the new setting. |
+
+#### UI changes
+
+| File                                                  | Change                                                                                                                                              |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/components/kimai-recent-trackings-settings.ts`   | **New component**: numeric input (3–50), Save / Reset buttons, status pill, watcher for cross-tab updates. Mirrors `kimai-description-template`.    |
+| `src/components/shared-quick-start.ts`                | Added `.recent-buttons-scroll` class (`max-height: 280px; overflow-y: auto;`) and applied it to the recent buttons container in `buildQuickStartSection`. |
+| `src/entrypoints/options/index.html`                  | Inserted `<kimai-recent-trackings-settings>` between description template and template manager.                                                     |
+| `src/entrypoints/options/main.ts`                     | Registered the new component import.                                                                                                                |
+
+### New Tests
+
+| Test                                                                            | Purpose                                                                       |
+| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `mergeRecentTracking caps the list at the supplied max`                         | Confirms the cap is taken from the parameter, not a global constant.          |
+| `mergeRecentTracking honours a custom (larger) max`                             | Verifies users can store 12 entries with `max=12`.                            |
+| `mergeRecentTracking clamps invalid max values to the safe range`               | Defensive: corrupt storage values (e.g. 0) fall back to the default.          |
+| `truncateRecentTrackings (4 tests)`                                             | Truncates the tail when over cap; returns same reference when under; falls back to default for invalid max; clamps to hard limit. |
+| `clampMaxRecentTrackings (4 tests)`                                             | Range, below-MIN fallback, above-limit clamp, non-finite/non-integer handling. |
+| `validateExportData (8 tests)`                                                  | New `tests/unit/storage/validation.test.ts` covering valid payload, missing fields, and the new optional `maxRecentTrackings` field. |
+
+### Verification
+
+- `pnpm format:check` — all files Prettier-clean
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 errors on changed files (pre-existing storybook-static warnings unrelated)
+- `pnpm test:unit` — 438/438 tests pass (was 419 on main; +19 new tests, +0 regressions)
+
+### Trade-offs & Open Questions
+
+- **Why `sync:` not `local:` for the cap?** It's a user preference (like the
+  description template and widgetVisible). Sync makes it follow the user
+  across devices. The list itself stays in `local:` because it's
+  per-installation state that doesn't need to roam.
+- **Why a hard upper limit (50)?** The dropdown stays inside the popup; even
+  with scrolling, hundreds of entries would be slow to render and would
+  bloat the storage quota. 50 is generous enough for any realistic
+  workflow.
+- **Why floor non-integers in `clampMaxRecentTrackings`?** Keeps the
+  contract obvious: any finite number maps to the largest integer ≤ value
+  that's also within the safe range. Avoids surprises if a future migration
+  ever stores a float.
+- **Scrollable container only for "Recent", not "Templates".** The issue
+  is specifically about recent items growing large. Templates are
+  user-defined and typically small in number, so leaving them un-scrolled
+  preserves the current behaviour for that section.
+

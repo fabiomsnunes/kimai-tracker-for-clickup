@@ -200,6 +200,21 @@ export const SHARED_STYLES = `
     color: white;
     font-weight: 700;
   }
+
+  /*
+   * Issue #38: when the recent-trackings list grows large (the user can
+   * configure up to 50 entries), constrain the dropdown's height so it
+   * does not push the rest of the popup out of view. Inner list scrolls
+   * independently from the outer popup/widget scroll.
+   */
+  .recent-buttons-scroll {
+    max-height: 280px;
+    overflow-y: auto;
+    /* Slight inset so the scrollbar doesn't visually crowd the buttons. */
+    padding-right: 4px;
+    /* Smoothen the scrollbar on Firefox. */
+    scrollbar-width: thin;
+  }
 `;
 
 // ─── Shared state interface ────────────────────────────────────────────
@@ -304,7 +319,7 @@ export function buildQuickStartSection(
   });
 
   const recentButtonsContainer = document.createElement('div');
-  recentButtonsContainer.className = 'template-buttons quick-start-body';
+  recentButtonsContainer.className = 'template-buttons quick-start-body recent-buttons-scroll';
 
   recentSection.appendChild(recentToggle);
   recentSection.appendChild(recentButtonsContainer);

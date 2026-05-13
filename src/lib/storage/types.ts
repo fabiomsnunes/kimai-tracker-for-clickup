@@ -44,4 +44,10 @@ export interface SettingsExportData {
   debugMatchDomain: string;
   /** Recent trackings for quick re-start (optional for backward compatibility). */
   recentTrackings?: RecentTracking[];
+  /**
+   * User-configured maximum number of recent trackings to keep
+   * (optional for backward compatibility — falls back to the default
+   * when missing).
+   */
+  maxRecentTrackings?: number;
 }
