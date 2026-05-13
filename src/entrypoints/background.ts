@@ -19,6 +19,7 @@ import {
   installedProfiles,
   kimaiBaseUrl,
   lastUsedTags,
+  maxRecentTrackings,
   pinBannerDismissed,
   profileRepositoryUrl,
   recentTrackings,
@@ -34,8 +35,10 @@ import type { TrackingOrigin } from '~/lib/api/types';
 import type { SettingsExportData } from '~/lib/storage/types';
 import {
   buildRecentTracking,
+  clampMaxRecentTrackings,
   mergeRecentTracking,
   filterRecentTrackings,
+  truncateRecentTrackings,
 } from '~/lib/recent-trackings';
 import type { TrackingInput } from '~/lib/recent-trackings';
 import { upsertTimerTemplate, deleteTimerTemplate } from '~/lib/timer-templates';
@@ -99,7 +102,8 @@ export default defineBackground(() => {
 
       const tracking = buildRecentTracking(entry, origin, projects, activities);
       const existing = await recentTrackings.getValue();
-      const updated = mergeRecentTracking(tracking, existing);
+      const cap = await maxRecentTrackings.getValue();
+      const updated = mergeRecentTracking(tracking, existing, cap);
       await recentTrackings.setValue(updated);
 
       console.log(
@@ -123,6 +127,32 @@ export default defineBackground(() => {
     const templates = await timerTemplates.getValue();
     return filterRecentTrackings(all, templates);
   }
+
+  // -------------------------------------------------------------------------
+  // Truncate the persisted recent-trackings list when the user lowers the
+  // configurable cap. Done in the background so all contexts see the change
+  // via the existing `recentTrackings.watch` listeners.
+  // -------------------------------------------------------------------------
+
+  maxRecentTrackings.watch((newMax) => {
+    void (async () => {
+      try {
+        const current = await recentTrackings.getValue();
+        const truncated = truncateRecentTrackings(current, newMax);
+        if (truncated !== current) {
+          await recentTrackings.setValue(truncated);
+          console.log(
+            `${LOG_PREFIX} Truncated recent trackings from ${current.length} to ${truncated.length} (cap=${clampMaxRecentTrackings(newMax)})`,
+          );
+        }
+      } catch (err: unknown) {
+        console.error(
+          `${LOG_PREFIX} Failed to truncate recent trackings after cap change:`,
+          err instanceof Error ? err.message : err,
+        );
+      }
+    })();
+  });
 
   // -----------------------------------------------------------------------
   // Individual message handlers
@@ -629,6 +659,7 @@ export default defineBackground(() => {
         debugProfileYaml: await debugProfileYaml.getValue(),
         debugMatchDomain: await debugMatchDomain.getValue(),
         recentTrackings: await recentTrackings.getValue(),
+        maxRecentTrackings: await maxRecentTrackings.getValue(),
       };
       console.log(`${LOG_PREFIX} Settings exported at ${exportData.exportedAt}`);
       return { data: exportData };
@@ -661,6 +692,9 @@ export default defineBackground(() => {
       await debugMatchDomain.setValue(data.debugMatchDomain);
       if (data.recentTrackings) {
         await recentTrackings.setValue(data.recentTrackings);
+      }
+      if (data.maxRecentTrackings !== undefined) {
+        await maxRecentTrackings.setValue(clampMaxRecentTrackings(data.maxRecentTrackings));
       }
 
       console.log(`${LOG_PREFIX} Settings imported (exported at ${data.exportedAt})`);

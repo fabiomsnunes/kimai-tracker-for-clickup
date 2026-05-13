@@ -9,5 +9,4 @@ dist/
 test-results/
 web-ext-artifacts/
 .gitlab-ci-local/
-/tests/
-!/tests/unit/
+/tests/storybook-static/

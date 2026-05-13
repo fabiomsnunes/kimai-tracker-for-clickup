@@ -177,8 +177,25 @@ export interface RecentTracking {
   lastUsed: string;
 }
 
-/** Default maximum number of recent trackings to remember. */
-export const MAX_RECENT_TRACKINGS = 5;
+/**
+ * Default maximum number of recent trackings to remember when the user
+ * has not customised the setting.
+ *
+ * The actual cap is configurable per user (see `maxRecentTrackings`
+ * in storage). The hard upper bound below prevents storage abuse even
+ * if the stored value is corrupted.
+ */
+export const DEFAULT_MAX_RECENT_TRACKINGS = 10;
+
+/** Minimum number of recent trackings the user can configure. */
+export const MIN_RECENT_TRACKINGS = 3;
+
+/**
+ * Absolute upper bound on the number of recent trackings, regardless of
+ * what the user (or a corrupted storage value) requests. Guards against
+ * unbounded growth of `browser.storage.local`.
+ */
+export const MAX_RECENT_TRACKINGS_HARD_LIMIT = 50;
 
 // ---------------------------------------------------------------------------
 // Pagination metadata (from response headers)

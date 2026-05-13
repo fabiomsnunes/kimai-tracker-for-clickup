@@ -15,6 +15,7 @@ import type {
   TimerTemplate,
   RecentTracking,
 } from '~/lib/api/types';
+import { DEFAULT_MAX_RECENT_TRACKINGS } from '~/lib/api/types';
 import type { UrlPatternEntry } from '~/lib/patterns/types';
 import type { InstalledProfile } from '~/lib/profiles/types';
 
@@ -149,10 +150,23 @@ export const timerTemplates = storage.defineItem<TimerTemplate[]>('sync:timerTem
  *
  * Entries are added when a timer is stopped. Trackings started via issue
  * widgets or that duplicate a template are filtered out at display time.
- * Capped at {@link MAX_RECENT_TRACKINGS} entries.
+ * Capped at the user-configurable {@link maxRecentTrackings} value
+ * (default {@link DEFAULT_MAX_RECENT_TRACKINGS}).
  */
 export const recentTrackings = storage.defineItem<RecentTracking[]>('local:recentTrackings', {
   defaultValue: [],
+});
+
+/**
+ * Maximum number of {@link recentTrackings} entries to remember and display
+ * in the Quick Start "Recent" dropdown.
+ *
+ * Synced across devices. Range enforced via `clampMaxRecentTrackings`
+ * — see `MIN_RECENT_TRACKINGS` / `MAX_RECENT_TRACKINGS_HARD_LIMIT` for
+ * the safe bounds.
+ */
+export const maxRecentTrackings = storage.defineItem<number>('sync:maxRecentTrackings', {
+  defaultValue: DEFAULT_MAX_RECENT_TRACKINGS,
 });
 
 // ---------------------------------------------------------------------------

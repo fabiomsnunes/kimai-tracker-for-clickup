@@ -92,6 +92,12 @@ export function validateExportData(data: unknown): string | null {
   if ('recentTrackings' in obj && !Array.isArray(obj['recentTrackings'])) {
     return 'Invalid "recentTrackings": expected an array.';
   }
+  if ('maxRecentTrackings' in obj) {
+    const value = obj['maxRecentTrackings'];
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      return 'Invalid "maxRecentTrackings": expected a finite number.';
+    }
+  }
 
   return null;
 }

@@ -34,11 +34,7 @@ import type { TimesheetEntry } from '~/lib/api/types';
 const mockedActiveTimesheet = vi.mocked(activeTimesheet);
 
 /** Create a minimal PageMatchItem for testing. */
-function makeItem(
-  anchor: Element,
-  issueId = '#42',
-  issueTitle = 'Fix the bug',
-): PageMatchItem {
+function makeItem(anchor: Element, issueId = '#42', issueTitle = 'Fix the bug'): PageMatchItem {
   return {
     issueId,
     issueTitle,
@@ -220,9 +216,7 @@ describe('track-button', () => {
     });
 
     it('should mark button as inactive when issueId is empty', async () => {
-      mockedActiveTimesheet.getValue.mockResolvedValue(
-        makeEntry({ description: 'Some task' }),
-      );
+      mockedActiveTimesheet.getValue.mockResolvedValue(makeEntry({ description: 'Some task' }));
 
       const button = document.createElement('button');
       button.dataset['issueId'] = '';
