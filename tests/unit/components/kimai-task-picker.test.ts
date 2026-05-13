@@ -36,13 +36,37 @@ import '~/components/kimai-task-picker';
 // ---------------------------------------------------------------------------
 
 const CUSTOMERS: Customer[] = [
-  { id: 1, name: 'Acme Corp', number: null, comment: null, visible: true, company: null, color: null },
+  {
+    id: 1,
+    name: 'Acme Corp',
+    number: null,
+    comment: null,
+    visible: true,
+    company: null,
+    color: null,
+  },
   { id: 2, name: 'Globex', number: null, comment: null, visible: true, company: null, color: null },
 ];
 
 const PROJECTS: Project[] = [
-  { id: 10, name: 'Website', customer: 1, comment: null, visible: true, globalActivities: true, color: null },
-  { id: 20, name: 'Mobile', customer: 1, comment: null, visible: true, globalActivities: false, color: null },
+  {
+    id: 10,
+    name: 'Website',
+    customer: 1,
+    comment: null,
+    visible: true,
+    globalActivities: true,
+    color: null,
+  },
+  {
+    id: 20,
+    name: 'Mobile',
+    customer: 1,
+    comment: null,
+    visible: true,
+    globalActivities: false,
+    color: null,
+  },
 ];
 
 const ACTIVITIES: Activity[] = [

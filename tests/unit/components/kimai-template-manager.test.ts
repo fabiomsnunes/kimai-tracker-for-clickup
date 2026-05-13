@@ -41,7 +41,15 @@ const CUSTOMERS: Customer[] = [
 ];
 
 const PROJECTS: Project[] = [
-  { id: 10, name: 'Website', customer: 1, comment: null, visible: true, globalActivities: true, color: null },
+  {
+    id: 10,
+    name: 'Website',
+    customer: 1,
+    comment: null,
+    visible: true,
+    globalActivities: true,
+    color: null,
+  },
 ];
 
 const ACTIVITIES: Activity[] = [
