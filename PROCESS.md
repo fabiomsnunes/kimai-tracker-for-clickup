@@ -3673,3 +3673,35 @@ be scrollable *inside* the already-scrollable popup/widget.
   user-defined and typically small in number, so leaving them un-scrolled
   preserves the current behaviour for that section.
 
+---
+
+## 2026-05-13 — Release v0.2.2 (Minor feature)
+
+### Changes Since v0.2.1
+
+One user-facing feature:
+
+1. **#38 — feat: make number of recent items configurable** — The Quick Start
+   "Recent" dropdown was hard-capped at 5 entries. Added a new settings
+   section (range 3–50, default 10) and made the dropdown scrollable
+   (`max-height: 280px`) so larger lists stay usable inside the popup/widget.
+   The cap is synced across devices and round-tripped through
+   settings export/import.
+
+Plus one drive-by maintenance change:
+
+2. **style: apply prettier to drifted test files** — Three test files
+   (`kimai-task-picker.test.ts`, `kimai-template-manager.test.ts`,
+   `track-button.test.ts`) had drifted from `printWidth: 100` and were
+   blocking every MR via the `format-check` CI job. Pure mechanical
+   reformat, no behaviour change.
+
+### Verification
+
+- `pnpm typecheck` — 0 errors
+- `pnpm lint` — 0 errors
+- `pnpm format:check` — all files clean
+- `pnpm test:unit` — 438/438 tests pass (was 419 on v0.2.1; +19 new tests)
+- Pipeline #1666761 on the feature branch: all jobs green before merge.
+- Version bumped from `0.2.1` → `0.2.2` in `package.json`.
+
