@@ -267,6 +267,7 @@ export function buildQuickStartSection(
   state: QuickStartState,
   renderTemplateButtons: () => void,
   renderRecentButtons: () => void,
+  onToggle?: (section: 'templates' | 'recent', expanded: boolean) => void,
 ): QuickStartElements {
   const quickStartSection = document.createElement('div');
   quickStartSection.className = 'quick-start-section';
@@ -290,6 +291,7 @@ export function buildQuickStartSection(
     state.templatesExpanded = !state.templatesExpanded;
     templatesChevron.className = `quick-start-chevron${state.templatesExpanded ? ' expanded' : ''}`;
     renderTemplateButtons();
+    onToggle?.('templates', state.templatesExpanded);
   });
 
   const templateButtonsContainer = document.createElement('div');
@@ -316,6 +318,7 @@ export function buildQuickStartSection(
     state.recentExpanded = !state.recentExpanded;
     recentChevron.className = `quick-start-chevron${state.recentExpanded ? ' expanded' : ''}`;
     renderRecentButtons();
+    onToggle?.('recent', state.recentExpanded);
   });
 
   const recentButtonsContainer = document.createElement('div');

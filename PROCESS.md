@@ -3705,3 +3705,62 @@ Plus one drive-by maintenance change:
 - Pipeline #1666761 on the feature branch: all jobs green before merge.
 - Version bumped from `0.2.1` → `0.2.2` in `package.json`.
 
+---
+
+## 2026-05-21 — Remember Collapse/Expand State for Popup Lists (#39)
+
+### Problem
+
+The popup has two collapsible lists in the Quick Start section: Templates and
+Recent. Every time the popup was opened, both lists defaulted to expanded,
+regardless of how the user left them. Users who consistently collapse one list
+should not have to re-collapse it on every open.
+
+### Design Decisions
+
+#### Decision 1: Storage Tier — `browser.storage.sync`
+
+**Chosen: Two new `sync:` storage items.**
+
+- `templatesExpanded` (boolean, default `true`)
+- `recentExpanded` (boolean, default `true`)
+
+Using `sync` storage ensures the preference follows the user across devices,
+consistent with other UI preferences like `widgetVisible`. The values are tiny
+booleans — no concern about sync quota.
+
+#### Decision 2: Callback Pattern for Persistence
+
+**Chosen: Optional `onToggle` callback in `buildQuickStartSection`.**
+
+Rather than importing storage directly into the shared module (which would
+tightly couple shared UI logic to persistence), `buildQuickStartSection` now
+accepts an optional `onToggle?: (section: 'templates' | 'recent', expanded: boolean) => void`
+callback. The host component (popup or widget) provides the callback that
+writes to storage. This keeps the shared module testable and decoupled.
+
+#### Decision 3: Both Popup and Widget Persist State
+
+Although the issue specifically mentions the popup, the widget uses the same
+Quick Start section and shares the same storage items. Both components now
+restore and persist expand/collapse state, so the UX is consistent.
+
+### What Was Changed
+
+#### Modified Files
+
+| File                                              | Changes                                                                          |
+| ------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `src/lib/storage/index.ts`                        | Added `templatesExpanded` and `recentExpanded` storage items                     |
+| `src/components/shared-quick-start.ts`            | Added optional `onToggle` callback parameter to `buildQuickStartSection`         |
+| `src/components/kimai-popup.ts`                   | Reads stored expand states on open; passes `onToggle` to persist on toggle       |
+| `src/components/kimai-widget.ts`                  | Restores expand states in `connectedCallback`; passes `onToggle` to persist      |
+| `tests/unit/storage/storage.test.ts`              | Added 2 tests for new storage items                                              |
+| `tests/unit/components/shared-quick-start.test.ts`| Added 3 tests for `onToggle` callback (templates, recent, omitted)               |
+
+### Verification
+
+- `pnpm lint` — 0 errors
+- `pnpm format:check` — all files clean
+- `pnpm test` — 443/443 tests pass (438 existing + 5 new)
+

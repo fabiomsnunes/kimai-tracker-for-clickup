@@ -5,7 +5,13 @@
  */
 
 import { sendMessage } from '~/lib/messages';
-import { activeTimesheet, kimaiBaseUrl, timerTemplates } from '~/lib/storage';
+import {
+  activeTimesheet,
+  kimaiBaseUrl,
+  recentExpanded as recentExpandedStorage,
+  templatesExpanded as templatesExpandedStorage,
+  timerTemplates,
+} from '~/lib/storage';
 import {
   SHARED_STYLES,
   buildFormSections,
@@ -202,10 +208,12 @@ export class KimaiPopup extends HTMLElement {
     const current = await activeTimesheet.getValue();
     this._activeEntry = current;
 
-    // Load templates
+    // Load templates and restore expand states
     const templates = await timerTemplates.getValue();
     this._qs.templates = templates;
     this._qs.hasActiveTimer = current !== null;
+    this._qs.templatesExpanded = await templatesExpandedStorage.getValue();
+    this._qs.recentExpanded = await recentExpandedStorage.getValue();
 
     // Build initial DOM
     this._render();
@@ -359,6 +367,13 @@ export class KimaiPopup extends HTMLElement {
       this._qs,
       () => renderTemplateButtons(this._qs, this._qsEls!, this._boundStartFromTemplate),
       () => renderRecentButtons(this._qs, this._qsEls!, this._boundStartFromRecent),
+      (section, expanded) => {
+        if (section === 'templates') {
+          void templatesExpandedStorage.setValue(expanded);
+        } else {
+          void recentExpandedStorage.setValue(expanded);
+        }
+      },
     );
 
     // Form sections

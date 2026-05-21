@@ -36,6 +36,8 @@ vi.mock('~/lib/storage', () => ({
   activeTimesheet: { watch: vi.fn() },
   recentTrackings: { watch: vi.fn() },
   timerTemplates: { watch: vi.fn() },
+  templatesExpanded: { getValue: vi.fn().mockResolvedValue(true), setValue: vi.fn() },
+  recentExpanded: { getValue: vi.fn().mockResolvedValue(true), setValue: vi.fn() },
 }));
 
 // ---------------------------------------------------------------------------
@@ -174,6 +176,43 @@ describe('buildQuickStartSection', () => {
 
     expect(state.recentExpanded).toBe(false);
     expect(renderRecentCb).toHaveBeenCalledTimes(1);
+  });
+
+  it('calls onToggle with "templates" when templates toggle is clicked', () => {
+    const state = createQuickStartState();
+    const onToggle = vi.fn();
+    const els = buildQuickStartSection(state, vi.fn(), vi.fn(), onToggle);
+
+    const toggleBtn = els.templatesSection.querySelector('button');
+    toggleBtn!.click();
+
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(onToggle).toHaveBeenCalledWith('templates', false);
+
+    // Toggle again
+    toggleBtn!.click();
+    expect(onToggle).toHaveBeenCalledTimes(2);
+    expect(onToggle).toHaveBeenCalledWith('templates', true);
+  });
+
+  it('calls onToggle with "recent" when recent toggle is clicked', () => {
+    const state = createQuickStartState();
+    const onToggle = vi.fn();
+    const els = buildQuickStartSection(state, vi.fn(), vi.fn(), onToggle);
+
+    const toggleBtn = els.recentSection.querySelector('button');
+    toggleBtn!.click();
+
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(onToggle).toHaveBeenCalledWith('recent', false);
+  });
+
+  it('does not throw when onToggle is omitted', () => {
+    const state = createQuickStartState();
+    const els = buildQuickStartSection(state, vi.fn(), vi.fn());
+
+    const toggleBtn = els.templatesSection.querySelector('button');
+    expect(() => toggleBtn!.click()).not.toThrow();
   });
 });
 
