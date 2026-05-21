@@ -45,6 +45,8 @@ import {
   timerTemplates,
   recentTrackings,
   pinBannerDismissed,
+  templatesExpanded,
+  recentExpanded,
 } from '~/lib/storage';
 
 describe('Storage definitions', () => {
@@ -137,5 +139,15 @@ describe('Storage definitions', () => {
   it('should define pinBannerDismissed with false default', async () => {
     const value = await pinBannerDismissed.getValue();
     expect(value).toBe(false);
+  });
+
+  it('should define templatesExpanded with true default', async () => {
+    const value = await templatesExpanded.getValue();
+    expect(value).toBe(true);
+  });
+
+  it('should define recentExpanded with true default', async () => {
+    const value = await recentExpanded.getValue();
+    expect(value).toBe(true);
   });
 });

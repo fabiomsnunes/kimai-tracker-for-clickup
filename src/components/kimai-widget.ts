@@ -7,7 +7,13 @@
  * Vanilla HTMLElement implementation (no Lit dependency).
  */
 
-import { lastUsedTags, timerTemplates, activeTimesheet } from '~/lib/storage';
+import {
+  activeTimesheet,
+  lastUsedTags,
+  recentExpanded as recentExpandedStorage,
+  templatesExpanded as templatesExpandedStorage,
+  timerTemplates,
+} from '~/lib/storage';
 import {
   SHARED_STYLES,
   buildFormSections,
@@ -192,6 +198,16 @@ export class KimaiWidget extends HTMLElement {
       this._syncTimerProperties();
     });
 
+    // Restore expand states from storage
+    void templatesExpandedStorage.getValue().then((expanded) => {
+      this._qs.templatesExpanded = expanded;
+      this._renderTemplateButtons();
+    });
+    void recentExpandedStorage.getValue().then((expanded) => {
+      this._qs.recentExpanded = expanded;
+      this._renderRecentButtons();
+    });
+
     // Load templates
     void timerTemplates.getValue().then((templates) => {
       this._qs.templates = templates;
@@ -267,6 +283,13 @@ export class KimaiWidget extends HTMLElement {
       this._qs,
       this._renderTemplateButtons,
       this._renderRecentButtons,
+      (section, expanded) => {
+        if (section === 'templates') {
+          void templatesExpandedStorage.setValue(expanded);
+        } else {
+          void recentExpandedStorage.setValue(expanded);
+        }
+      },
     );
 
     // Form sections

@@ -170,6 +170,26 @@ export const maxRecentTrackings = storage.defineItem<number>('sync:maxRecentTrac
 });
 
 // ---------------------------------------------------------------------------
+// Quick Start expand/collapse state (persisted in browser.storage.sync)
+// ---------------------------------------------------------------------------
+
+/**
+ * Whether the Templates dropdown in the popup/widget Quick Start section
+ * is expanded. Remembered across popup open/close cycles.
+ */
+export const templatesExpanded = storage.defineItem<boolean>('sync:templatesExpanded', {
+  defaultValue: true,
+});
+
+/**
+ * Whether the Recent dropdown in the popup/widget Quick Start section
+ * is expanded. Remembered across popup open/close cycles.
+ */
+export const recentExpanded = storage.defineItem<boolean>('sync:recentExpanded', {
+  defaultValue: true,
+});
+
+// ---------------------------------------------------------------------------
 // Onboarding state (persisted in browser.storage.local)
 // ---------------------------------------------------------------------------
 
