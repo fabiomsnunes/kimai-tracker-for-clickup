@@ -6,7 +6,7 @@ profiles:
   - id: gitlab
     name: GitLab
     description: 'Detects issues on GitLab issue list and detail pages.'
-    profileVersion: '1.0.0'
+    profileVersion: '1.1.0'
     platform: GitLab
     platformVersionMin: '18.0'
     domains:
