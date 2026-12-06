@@ -33,6 +33,19 @@ export const kimaiApiToken = storage.defineItem<string>('sync:kimaiApiToken', {
   defaultValue: '',
 });
 
+/**
+ * Name of a Kimai project/activity meta field that lists the context URLs or IDs
+ * (a ClickUp list ID, for example) tracked there. Empty turns the lookup off.
+ */
+export const kimaiMetaField = storage.defineItem<string>('sync:kimaiMetaField', {
+  defaultValue: '',
+});
+
+/** Start the timer on the first click when customer/project/activity are already known. */
+export const oneClickStart = storage.defineItem<boolean>('sync:oneClickStart', {
+  defaultValue: true,
+});
+
 // ---------------------------------------------------------------------------
 // Cached data (persisted in browser.storage.local)
 // ---------------------------------------------------------------------------
@@ -85,7 +98,8 @@ export const installedProfiles = storage.defineItem<InstalledProfile[]>('local:i
  * Users could override this to point to a fork or mirror.
  */
 export const profileRepositoryUrl = storage.defineItem<string>('sync:profileRepositoryUrl', {
-  defaultValue: 'https://gitlab.lakedrops.com/jurgenhaas/kimai-bp/-/raw/main/profiles',
+  defaultValue:
+    'https://raw.githubusercontent.com/fabiomsnunes/kimai-tracker-for-clickup/main/profiles',
 });
 
 // ---------------------------------------------------------------------------

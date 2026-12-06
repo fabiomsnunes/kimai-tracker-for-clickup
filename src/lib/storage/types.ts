@@ -50,4 +50,8 @@ export interface SettingsExportData {
    * when missing).
    */
   maxRecentTrackings?: number;
+  /** Optional (added after export version 1 shipped): see `kimaiMetaField`. */
+  kimaiMetaField?: string;
+  /** Optional (added after export version 1 shipped): see `oneClickStart`. */
+  oneClickStart?: boolean;
 }

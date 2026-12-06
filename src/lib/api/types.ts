@@ -57,6 +57,8 @@ export interface Project {
   visible: boolean;
   globalActivities: boolean;
   color: string | null;
+  /** Visible meta fields (custom fields added by Kimai plugins). */
+  metaFields?: MetaField[];
 }
 
 // ---------------------------------------------------------------------------
@@ -70,6 +72,14 @@ export interface Activity {
   comment: string | null;
   visible: boolean;
   color: string | null;
+  /** Visible meta fields (custom fields added by Kimai plugins). */
+  metaFields?: MetaField[];
+}
+
+/** A Kimai meta field as the API returns it. */
+export interface MetaField {
+  name: string;
+  value: string | null;
 }
 
 // ---------------------------------------------------------------------------

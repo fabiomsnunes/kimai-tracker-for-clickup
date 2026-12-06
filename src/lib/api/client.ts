@@ -153,6 +153,13 @@ export async function findTags(query?: TagQuery): Promise<ApiResult<Tag[]>> {
   return request<Tag[]>('GET', '/tags/find', query as Record<string, string>);
 }
 
+/** Every tag name. The endpoint returns plain names on some Kimai versions and tag objects on others. */
+export async function getTagNames(): Promise<ApiResult<string[]>> {
+  const result = await request<(string | Tag)[]>('GET', '/tags');
+  if (!result.data) return { error: result.error ?? 'Failed to load tags' };
+  return { data: result.data.map((t) => (typeof t === 'string' ? t : t.name)) };
+}
+
 /** Create a new tag */
 export async function createTag(data: TagCreateRequest): Promise<ApiResult<Tag>> {
   return request<Tag>('POST', '/tags', undefined, data);
