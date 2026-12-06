@@ -1,125 +1,101 @@
-# Kimai Browser Plugin (kimai-bp)
+# Kimai Tracker for ClickUp
 
-Cross-browser extension for [Kimai](https://www.kimai.org/) time-tracking. Injects widgets into web pages so you can start and stop timesheets without leaving your browser tab.
+A Chrome/Brave extension that adds a **Track** button to ClickUp tasks and starts a
+[Kimai](https://www.kimai.org/) timer with one click. The task's list decides the
+customer, project and activity; the task's tags become Kimai tags.
 
-## Features
+A fork of [kimai-bp](https://gitlab.lakedrops.com/jurgenhaas/kimai-bp) by Jürgen
+Haas, which tracks time from GitHub, GitLab, Jira and Drupal.org. Those keep working
+here; this fork adds ClickUp and the one-click start. Not affiliated with ClickUp or
+Kimai.
 
-- **Start/stop timers** from any web page via the extension popup or inline track buttons
-- **Platform profiles** — automatic detection of tasks and issues on supported platforms:
-  - GitLab (18.0+)
-  - GitHub (2024.1+)
-  - Jira (9.0+)
-  - Drupal.org (7.0–11.x)
-- **Inline track buttons** injected next to detected issues/tasks on supported platforms
-- **Cascading task picker** — Customer > Project > Activity dropdowns with data fetched from your Kimai instance
-- **Tag autocomplete** — search and add tags from your Kimai instance
-- **URL pattern memory** — remembers which customer/project/activity you used for a given URL scope and pre-fills settings on future visits
-- **Description templates** — customise how issue descriptions are generated using `{{ variable }}` placeholders (`issueId`, `issueTitle`, `pageUrl`); set a global default or override per URL pattern
-- **Profile auto-updates** — installed platform profiles are checked for updates every 6 hours
-- **Timer templates** — save named Quick Start presets (customer/project/activity/tags) for one-click timer starts; synced across devices
-- **Recent trackings** — automatically remembers your last time entries and shows them in collapsible "Recent" dropdown for quick restart
-- **Settings import/export** — back up and transfer all settings (profiles, URL patterns, templates) to a JSON file; API token is excluded for security
-- **Debug mode** — YAML profile editor with live validation and color-coded DOM overlays for profile development
-- **Cross-browser** — Chrome (Manifest V3) and Firefox (Manifest V3, 145.0+)
+## What it does on a ClickUp task
 
-## How It Works
+- **Track** sits next to the task ID, under the title. It turns into **Stop** while
+  the timer runs.
+- The description is the task name and ID (`{{ issueTitle }} | #{{ issueId }}` gives
+  `Fix the checkout | #86c1abcd`, the same as the browser tab's title).
+- **Customer, project and activity come from the task's list.** The first task you
+  track in a list asks for them; every task in that list after that starts on the
+  first click. A task in several lists uses its extra list, so a shared inbox list
+  can hold tasks for many clients.
+- **Tags:** the task's ClickUp tags that also exist in Kimai are added. Tags are never
+  created in Kimai.
+- **Alt+click** always opens the dialog, to change what the list uses.
 
-When you visit a page on a supported platform (e.g. a GitLab issue, a GitHub issue, a Jira ticket), the content script detects the page and injects compact "Track" buttons next to each issue. Clicking a button opens a dialog to select or confirm customer/project/activity settings and starts a Kimai timer with a description generated from a configurable template (default: `{{ issueId }} {{ issueTitle }}`). URL pattern memory pre-fills the dialog with your last-used settings for that URL scope.
+## Install
 
-The extension popup provides full timer controls accessible from the toolbar icon on any page: task picker, description field, tag input, start/stop, and Quick Start template buttons.
+1. Download the zip from the [latest release](../../releases/latest) and unzip it
+   in a folder you keep (the browser loads the extension from it).
+2. Open `chrome://extensions` (or `brave://extensions`), turn on **Developer mode**,
+   click **Load unpacked** and pick the folder.
+3. Open the extension's options, enter your Kimai URL and an API token (in Kimai:
+   your profile, **API Access**), then **Save** and **Test Connection**.
+4. Under **Platform Profiles**, click **Browse Profiles** and install **ClickUp**.
 
-All Kimai API communication is handled by the background service worker. Content scripts and the popup never call the API directly — they send typed messages to the background, which centralizes authentication and state management.
+To update, replace the folder's contents with the new release and click reload on
+the extension's card.
 
-## Installation
+## Map lists in Kimai (optional)
 
-### Firefox (Signed Extension)
+Without this, the extension remembers what you pick for each list in the browser.
+To set it once for everyone, or ahead of the first task:
 
-Signed `.xpi` packages are published with every release on the [GitLab Releases page](https://gitlab.lakedrops.com/jurgenhaas/kimai-bp/-/releases). These are signed by Mozilla (AMO, unlisted channel) and install as a permanent extension with automatic updates.
+1. Add a meta field to Kimai projects and activities (through a Kimai plugin, or the
+   Custom Fields plugin), make it visible in the API, and fill it with the ClickUp
+   list IDs tracked there, comma separated. The list ID is the number after `/li/`
+   in a list's URL.
+2. In the extension's options, under **Tracking**, enter the field's name.
 
-1. Go to the [latest release](https://gitlab.lakedrops.com/jurgenhaas/kimai-bp/-/releases) on GitLab
-2. Download the **"Firefox extension (signed .xpi)"** asset
-3. Open the downloaded `.xpi` file in Firefox (or drag it onto a Firefox window)
-4. Accept the permissions prompt — the extension is now installed
-5. **Updates are automatic** — Firefox periodically checks for new versions and installs them in the background
+A list found on an activity starts on that activity and its project. A list found on
+a project uses the activity last used on that project, or the only one it has;
+otherwise the dialog opens with the project already chosen. What you pick in the
+browser for a list wins over the meta field.
 
-> **Note:** The extension requires Firefox 145.0 or later.
+## Options
 
-### Chrome
+| Option | What it does |
+| --- | --- |
+| Start with one click | When customer, project and activity are known, Track starts the timer without the dialog. On by default |
+| Kimai meta field | The project/activity field that lists ClickUp list IDs (see above) |
+| Description Template | The timesheet description. Use `{{ issueTitle }} \| #{{ issueId }}` for ClickUp's own format |
+| Settings Backup | Export and import every setting except the API token |
 
-There is no Chrome Web Store listing yet. Install the extension manually from the release zip:
-
-1. Go to the [latest release](https://gitlab.lakedrops.com/jurgenhaas/kimai-bp/-/releases) on GitLab
-2. Download the **"Chrome extension (zip)"** asset
-3. Extract the zip to a permanent location on your computer
-4. Open `chrome://extensions` in Chrome
-5. Enable **Developer mode** (toggle in the top-right corner)
-6. Click **Load unpacked** and select the extracted `chrome-mv3/` folder
-7. The extension is now installed — you will need to repeat this process for updates
-
-### From Source
-
-```bash
-pnpm install
-pnpm build:chrome    # Production build for Chrome
-pnpm build:firefox   # Production build for Firefox
-```
-
-**Chrome:** Open `chrome://extensions`, enable Developer mode, click "Load unpacked", select `.output/chrome-mv3`.
-
-**Firefox:** Open `about:debugging#/runtime/this-firefox`, click "Load Temporary Add-on", select `.output/firefox-mv3/manifest.json`.
-
-### Configuration
-
-1. Click the extension icon and go to **Settings** (or right-click the icon > Options)
-2. Enter your **Kimai URL** (e.g. `https://kimai.example.com`)
-3. Enter your **API token** (generated in Kimai under Settings > API)
-4. Click **Save**, then **Test Connection** to verify
-
-### Installing Platform Profiles
-
-1. Open the extension settings page
-2. Scroll to **Platform Profiles**
-3. Click **Browse Available** to see profiles from the registry
-4. Click **Install** next to the profiles for platforms you use
-5. Add custom domains if your instance uses a self-hosted URL (e.g. `gitlab.mycompany.com`)
+Open the options page in a tab of its own (`chrome-extension://<id>/options.html`)
+to import settings: the embedded options panel blocks the confirmation dialog.
 
 ## Development
 
-```bash
-pnpm install          # Install dependencies
-pnpm dev              # Dev mode with HMR (Chrome + Firefox in parallel)
-pnpm dev:chrome       # Dev mode (Chrome only)
-pnpm dev:firefox      # Dev mode (Firefox only)
-pnpm build            # Production build (all browsers)
+```
+pnpm install
+pnpm dev:chrome      # dev build with reload
+pnpm build:chrome    # production build in .output/chrome-mv3
+pnpm test:unit
+pnpm lint && pnpm typecheck
 ```
 
-### Testing
+A profile is a YAML file in `profiles/` that says how to find items on a site (see
+[`profiles/clickup.yaml`](profiles/clickup.yaml)). Besides the upstream selectors,
+a selector set can have:
 
-```bash
-pnpm test             # Run all tests
-pnpm test:unit        # Unit tests only (Vitest)
-pnpm test:e2e         # E2E tests (Playwright)
-```
+- `contextUrl`: the link that groups the item (the last match wins). Its URL is
+  the key for remembered settings and is matched against the Kimai meta field.
+- `tags`: elements whose text are the item's tags.
 
-### Linting & Type Checking
-
-```bash
-pnpm lint             # ESLint check
-pnpm lint:fix         # ESLint auto-fix
-pnpm format           # Prettier format
-pnpm format:check     # Prettier check
-pnpm typecheck        # TypeScript type checking
-```
+The extension reads profiles from this repository's `profiles/` folder. ClickUp has
+no public selectors, so a ClickUp redesign can hide the button until the profile is
+updated. Task ID and name come from the element ClickUp keeps for time-tracking
+integrations, which changes less often.
 
 ## Architecture
 
 ```
 src/
 ├── entrypoints/
-│   ├── background.ts       # Service worker — API calls, timer state, profile management
-│   ├── content.ts          # Content script — profile detection, track buttons, floating widget
-│   ├── popup/              # Extension popup — timer controls, task picker
-│   └── options/            # Settings page — connection config, profile & pattern management
+│   ├── background.ts       # Service worker: API calls, timer state, profile management
+│   ├── content.ts          # Content script: profile detection, track buttons, floating widget
+│   ├── popup/              # Extension popup: timer controls, task picker
+│   └── options/            # Settings page: connection config, profile & pattern management
 ├── components/             # Vanilla web components (Shadow DOM)
 │   ├── kimai-widget.ts     # Floating overlay (timer + task picker + tags + quick start)
 │   ├── kimai-popup.ts      # Popup UI
@@ -146,11 +122,11 @@ src/
 
 ### Key Design Principles
 
-- **Background owns all API calls** — content scripts and popup communicate via typed messages; no direct API calls from page context.
-- **Shadow DOM isolation** — all web components use `attachShadow({ mode: 'open' })` with inline `<style>` elements; the floating widget and track dialog are fully isolated from host page styles.
-- **Zero `innerHTML`** — all DOM is built with `document.createElement()`, `textContent`, and `appendChild()`. No `innerHTML` assignments anywhere in the build output, ensuring AMO validation compliance.
-- **Profile-driven detection** — platform support is defined in downloadable YAML profiles, not hard-coded. New platforms can be supported without a new extension release.
-- **URL pattern memory** — customer/project/activity settings are stored per URL prefix and looked up by walking up the URL path hierarchy.
+- **Background owns all API calls**: content scripts and popup communicate via typed messages; no direct API calls from page context.
+- **Shadow DOM isolation**: all web components use `attachShadow({ mode: 'open' })` with inline `<style>` elements; the floating widget and track dialog are fully isolated from host page styles.
+- **Zero `innerHTML`**: all DOM is built with `document.createElement()`, `textContent`, and `appendChild()`. No `innerHTML` assignments anywhere in the build output, ensuring AMO validation compliance.
+- **Profile-driven detection**: platform support is defined in downloadable YAML profiles, not hard-coded. New platforms can be supported without a new extension release.
+- **URL pattern memory**: customer/project/activity settings are stored per URL prefix and looked up by walking up the URL path hierarchy.
 
 ## Tech Stack
 
@@ -164,19 +140,19 @@ src/
 | Linting             | ESLint + Prettier                                   |
 | State               | [@wxt-dev/storage](https://wxt.dev/storage)         |
 
-> **Note:** The extension was originally built with [Lit](https://lit.dev/) but migrated to vanilla `HTMLElement`-based web components. When WXT bundles with esbuild and `useDefineForClassFields` is enabled, class field initializers are emitted as `Object.defineProperty` calls, which overwrite the property descriptors that Lit's `_$Ev` lifecycle relies on — causing silent failures when custom elements are upgraded in the content script's page context. Vanilla components avoid this entirely and also produce output with zero `innerHTML`, which is required for Mozilla Add-ons (AMO) validation compliance.
+> **Note:** The extension was originally built with [Lit](https://lit.dev/) but migrated to vanilla `HTMLElement`-based web components. When WXT bundles with esbuild and `useDefineForClassFields` is enabled, class field initializers are emitted as `Object.defineProperty` calls, which overwrite the property descriptors that Lit's `_$Ev` lifecycle relies on: causing silent failures when custom elements are upgraded in the content script's page context. Vanilla components avoid this entirely and also produce output with zero `innerHTML`, which is required for Mozilla Add-ons (AMO) validation compliance.
 
 ## Platform Profiles
 
 Profiles are YAML files that define CSS selectors for detecting trackable items on task/issue management platforms. Each profile specifies:
 
-- **Domains** — hostnames where the platform is deployed (supports subdomains)
-- **Selector sets** — one or more contexts (e.g. "detail view", "list view"), each with:
-  - `isSupported` — gate selector that determines if the page has trackable items
-  - `issueId` — extracts the issue/task identifier
-  - `issueTitle` — extracts the issue/task title
-  - `itemContainer` — (optional) wraps individual trackable items for multi-item pages
-  - `widgetAnchor` — (optional) where to inject the track button
+- **Domains**: hostnames where the platform is deployed (supports subdomains)
+- **Selector sets**: one or more contexts (e.g. "detail view", "list view"), each with:
+  - `isSupported`: gate selector that determines if the page has trackable items
+  - `issueId`: extracts the issue/task identifier
+  - `issueTitle`: extracts the issue/task title
+  - `itemContainer`: (optional) wraps individual trackable items for multi-item pages
+  - `widgetAnchor`: (optional) where to inject the track button
 
 Profiles support multi-version platforms via multiple selector sets with different gate selectors. The matcher tries each context in order and uses the first one whose gate matches.
 
@@ -192,26 +168,6 @@ Enable **Debug Mode** in the extension settings to access the profile editor. Wr
 | Amber  | `itemContainer`      |
 | Red    | `widgetAnchor`       |
 
-## Release Process
-
-```bash
-# 1. Bump version in package.json
-# 2. Commit and push
-git add package.json
-git commit -m "chore: bump version to X.Y.Z"
-git push
-```
-
-The CI/CD pipeline handles everything automatically:
-
-1. **Auto-tag** — detects the version change in `package.json` and creates a `vX.Y.Z` git tag
-2. **Build & package** — builds both Chrome and Firefox extensions, creates distributable `.zip` files
-3. **Sign (Firefox)** — signs the Firefox extension via AMO (unlisted channel), producing a `.xpi` file
-4. **Release** — creates a GitLab release with download links for the signed `.xpi`, Chrome zip, and Firefox unsigned zip
-5. **Update manifest** — uploads the signed `.xpi` to the GitLab Package Registry and updates `updates.json` on `main`, so existing Firefox installations receive the update automatically
-
-Chrome Web Store publishing is not yet configured.
-
 ## License
 
-This project is licensed under the [GNU General Public License v3.0](LICENSE) or later.
+GPL-3.0-or-later, like kimai-bp. See [LICENSE](LICENSE).
