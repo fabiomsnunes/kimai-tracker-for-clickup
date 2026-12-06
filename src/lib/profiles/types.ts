@@ -71,6 +71,21 @@ export interface ProfileSelectors {
    * Defaults to issueId if not specified.
    */
   widgetAnchor?: string;
+
+  /**
+   * CSS selector for a link that groups the item, such as the list a ClickUp task
+   * belongs to. Its href (or text) replaces the page URL as the key under which
+   * customer/project/activity are remembered, and is matched against Kimai meta
+   * fields. When several elements match, the last one wins: breadcrumbs go from
+   * the broadest to the most specific.
+   */
+  contextUrl?: string;
+
+  /**
+   * CSS selector for the item's tags. Every match's text is a tag; the ones that
+   * also exist in Kimai are added to the timesheet.
+   */
+  tags?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -210,4 +225,10 @@ export interface PageMatchItem {
 
   /** The DOM element next to which the widget should be injected. */
   anchorElement: Element;
+
+  /** The grouping link (see ProfileSelectors.contextUrl), when the profile defines one. */
+  contextUrl?: string;
+
+  /** Tags read from the page (see ProfileSelectors.tags). */
+  tags?: string[];
 }

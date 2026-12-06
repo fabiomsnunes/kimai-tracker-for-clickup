@@ -56,6 +56,7 @@ export type MessageType =
   | 'GetProfileForDomainWithDebug'
   | 'LookupUrlPattern'
   | 'StartTrackItem'
+  | 'ResolveTrackSettings'
   | 'GetUrlPatterns'
   | 'DeleteUrlPattern'
   | 'CopyUrlPatternUp'
@@ -237,6 +238,23 @@ export interface StartTrackItemMessage {
   issueTitle: string;
   /** The confirmed tracking settings (customer/project/activity). */
   settings: TrackingSettings;
+  /** The item's grouping link (see ProfileSelectors.contextUrl), which replaces the page URL as the memory key. */
+  contextUrl?: string;
+}
+
+export interface ResolveTrackSettingsMessage {
+  type: 'ResolveTrackSettings';
+  pageUrl: string;
+  contextUrl?: string;
+  /** Tags read from the page; the ones Kimai has replace the remembered tags. */
+  tags?: string[];
+}
+
+/** What is known before tracking: complete settings start at once, partial ones prefill the dialog. */
+export interface ResolvedTrackSettings {
+  settings: Partial<TrackingSettings> | null;
+  complete: boolean;
+  oneClick: boolean;
 }
 
 export interface GetUrlPatternsMessage {
@@ -366,6 +384,7 @@ export type BackgroundMessage =
   | GetProfileForDomainWithDebugMessage
   | LookupUrlPatternMessage
   | StartTrackItemMessage
+  | ResolveTrackSettingsMessage
   | GetUrlPatternsMessage
   | DeleteUrlPatternMessage
   | CopyUrlPatternUpMessage
@@ -416,6 +435,7 @@ export type MessageResponseMap = {
   GetProfileForDomainWithDebug: ApiResult<{ profile: InstalledProfile | null; isDebug: boolean }>;
   LookupUrlPattern: ApiResult<UrlPatternEntry | null>;
   StartTrackItem: ApiResult<TimesheetEntry>;
+  ResolveTrackSettings: ApiResult<ResolvedTrackSettings>;
   GetUrlPatterns: ApiResult<UrlPatternEntry[]>;
   DeleteUrlPattern: ApiResult<{ deleted: boolean }>;
   CopyUrlPatternUp: ApiResult<{ copied: boolean }>;

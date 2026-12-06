@@ -8,7 +8,8 @@
 import { sendMessage } from '~/lib/messages';
 import { activeTimesheet } from '~/lib/storage';
 import { LOG_PREFIX } from './constants';
-import { showTrackDialog } from './track-dialog';
+import { handleTrackConfirm, showTrackDialog } from './track-dialog';
+import type { TrackingSettings } from '~/lib/patterns/types';
 
 import type { PageMatchItem } from '~/lib/profiles/types';
 import type { ContentScriptCtx } from './types';
@@ -208,6 +209,8 @@ export function injectTrackButton(item: PageMatchItem): void {
   button.className = 'kimai-track-btn';
   button.dataset['issueId'] = item.issueId;
   button.dataset['issueTitle'] = item.issueTitle;
+  if (item.contextUrl) button.dataset['contextUrl'] = item.contextUrl;
+  if (item.tags && item.tags.length > 0) button.dataset['tags'] = JSON.stringify(item.tags);
   button.title = `Track time for ${item.issueId}: ${item.issueTitle}`;
   setTrackButtonContent(button, false);
 
@@ -217,7 +220,7 @@ export function injectTrackButton(item: PageMatchItem): void {
   button.addEventListener('click', (e) => {
     e.stopPropagation();
     e.preventDefault();
-    void handleTrackButtonClick(button);
+    void handleTrackButtonClick(button, e.altKey);
   });
 
   if (INLINE_TAGS.has(anchor.tagName)) {
@@ -242,8 +245,14 @@ export function injectTrackButton(item: PageMatchItem): void {
 // Click handler + state updates
 // ---------------------------------------------------------------------------
 
-/** Handle click on a plain track button. */
-async function handleTrackButtonClick(button: HTMLButtonElement): Promise<void> {
+/**
+ * Handle click on a plain track button. With customer/project/activity already
+ * known the timer starts at once; Alt+click always opens the dialog to change them.
+ */
+async function handleTrackButtonClick(
+  button: HTMLButtonElement,
+  forceDialog = false,
+): Promise<void> {
   const issueId = button.dataset['issueId'] ?? '';
   const issueTitle = button.dataset['issueTitle'] ?? '';
   const isActive = button.dataset['active'] === 'true';
@@ -260,8 +269,28 @@ async function handleTrackButtonClick(button: HTMLButtonElement): Promise<void> 
       }
     }
   } else if (_contentScriptCtx) {
-    // Start tracking — show the dialog
-    await showTrackDialog(_contentScriptCtx, issueId, issueTitle);
+    const contextUrl = button.dataset['contextUrl'];
+    const tags = button.dataset['tags']
+      ? (JSON.parse(button.dataset['tags']) as string[])
+      : undefined;
+    const resolved = await sendMessage({
+      type: 'ResolveTrackSettings',
+      pageUrl: window.location.href,
+      contextUrl,
+      tags,
+    });
+    const known = resolved.data;
+    if (known?.complete && known.oneClick && !forceDialog) {
+      await handleTrackConfirm(issueId, issueTitle, known.settings as TrackingSettings, contextUrl);
+    } else {
+      await showTrackDialog(
+        _contentScriptCtx,
+        issueId,
+        issueTitle,
+        known?.settings ?? null,
+        contextUrl,
+      );
+    }
   }
 
   button.disabled = false;

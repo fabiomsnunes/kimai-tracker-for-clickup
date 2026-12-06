@@ -93,6 +93,8 @@ function parseSingleSelectorSet(raw: unknown, profileId: string, index?: number)
     issueTitle: requireString(raw, 'issueTitle', ctx),
     itemContainer: optionalString(raw, 'itemContainer'),
     widgetAnchor: optionalString(raw, 'widgetAnchor'),
+    contextUrl: optionalString(raw, 'contextUrl'),
+    tags: optionalString(raw, 'tags'),
   };
 }
 

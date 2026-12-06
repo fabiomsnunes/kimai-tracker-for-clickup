@@ -255,10 +255,11 @@ export function closeTrackDialog(): void {
  * Handle confirmed tracking settings from the dialog.
  * Sends StartTrackItem to background and closes the dialog.
  */
-async function handleTrackConfirm(
+export async function handleTrackConfirm(
   issueId: string,
   issueTitle: string,
   settings: TrackingSettings,
+  contextUrl?: string,
 ): Promise<void> {
   const pageUrl = window.location.href;
 
@@ -268,6 +269,7 @@ async function handleTrackConfirm(
     issueId,
     issueTitle,
     settings,
+    contextUrl,
   });
 
   if (result.error) {
@@ -289,14 +291,15 @@ export async function showTrackDialog(
   _ctx: ContentScriptCtx,
   issueId: string,
   issueTitle: string,
+  initial: Partial<TrackingSettings> | null = null,
+  contextUrl?: string,
 ): Promise<void> {
   // Close any previously open dialog
   closeTrackDialog();
 
-  // Lookup stored URL pattern settings
-  const pageUrl = window.location.href;
-  const lookupResult = await sendMessage({ type: 'LookupUrlPattern', pageUrl });
-  const savedSettings: TrackingSettings | null = lookupResult.data?.settings ?? null;
+  // Complete settings show as a summary; partial ones (a project without its activity) prefill the dropdowns.
+  const complete = !!(initial?.customerId && initial.projectId && initial.activityId);
+  const savedSettings: Partial<TrackingSettings> | null = initial;
 
   // Create host element with Shadow Root
   const host = document.createElement('div');
@@ -403,11 +406,11 @@ export async function showTrackDialog(
       tags: selectedTags.length > 0 ? [...selectedTags] : undefined,
     };
 
-    void handleTrackConfirm(issueId, issueTitle, settings);
+    void handleTrackConfirm(issueId, issueTitle, settings, contextUrl);
   });
 
   // --- Render body based on saved settings ---
-  if (savedSettings) {
+  if (complete) {
     renderSavedView();
   } else {
     renderDropdownView();

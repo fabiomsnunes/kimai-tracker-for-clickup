@@ -18,7 +18,9 @@ import {
   descriptionTemplate,
   installedProfiles,
   kimaiBaseUrl,
+  kimaiMetaField,
   lastUsedTags,
+  oneClickStart,
   maxRecentTrackings,
   pinBannerDismissed,
   profileRepositoryUrl,
@@ -42,6 +44,8 @@ import {
 } from '~/lib/recent-trackings';
 import type { TrackingInput } from '~/lib/recent-trackings';
 import { upsertTimerTemplate, deleteTimerTemplate } from '~/lib/timer-templates';
+import { findByMeta, matchTags, pickActivity } from '~/lib/resolve';
+import type { TrackingSettings } from '~/lib/patterns/types';
 
 const LOG_PREFIX = '[kimai-bp:background]';
 
@@ -411,10 +415,83 @@ export default defineBackground(() => {
     }
   }
 
+  /**
+   * Settings for an item with a grouping link: remembered for that exact link,
+   * else looked up in the Kimai meta field. A page-level pattern is not a fallback
+   * there, since it would put a new list's tasks on another list's project.
+   */
+  async function resolveContextSettings(
+    contextUrl: string,
+  ): Promise<Partial<TrackingSettings> | null> {
+    const remembered = (await urlPatterns.getValue()).find((e) => e.pattern === contextUrl);
+    if (remembered) return remembered.settings;
+
+    const field = (await kimaiMetaField.getValue()).trim();
+    if (!field) return null;
+    const [projectsResult, activitiesResult] = await Promise.all([
+      api.getProjects({ visible: '1' }),
+      api.getActivities({ visible: '1' }),
+    ]);
+    const match = findByMeta(
+      projectsResult.data ?? [],
+      activitiesResult.data ?? [],
+      field,
+      contextUrl,
+    );
+    if (!match) return null;
+
+    const project = projectsResult.data?.find((p) => p.id === match.projectId);
+    if (!project) return null;
+    const customers = await api.getCustomers({ visible: '1' });
+    const settings: Partial<TrackingSettings> = {
+      customerId: project.customer,
+      customerName: customers.data?.find((c) => c.id === project.customer)?.name ?? '',
+      projectId: project.id,
+      projectName: project.name,
+    };
+
+    const projectActivities =
+      (await api.getActivities({ project: project.id, visible: '1' })).data ?? [];
+    const activityId =
+      match.activityId ??
+      pickActivity(
+        projectActivities,
+        (await api.getRecentTimesheets(1, 50)).data ?? [],
+        project.id,
+      );
+    const activity = projectActivities.find((a) => a.id === activityId);
+    if (activity) {
+      settings.activityId = activity.id;
+      settings.activityName = activity.name;
+    }
+    return settings;
+  }
+
+  async function handleResolveTrackSettings(
+    message: Extract<BackgroundMessage, { type: 'ResolveTrackSettings' }>,
+  ) {
+    try {
+      const settings = message.contextUrl
+        ? await resolveContextSettings(message.contextUrl)
+        : (findMatchingPattern(message.pageUrl, await urlPatterns.getValue())?.settings ?? null);
+
+      // The item's own tags describe this piece of work better than the ones remembered for its list.
+      if (settings && message.tags && message.tags.length > 0) {
+        const pageTags = matchTags(message.tags, (await api.getTagNames()).data ?? []);
+        if (pageTags.length > 0) settings.tags = pageTags;
+      }
+
+      const complete = !!(settings?.customerId && settings.projectId && settings.activityId);
+      return { data: { settings, complete, oneClick: await oneClickStart.getValue() } };
+    } catch (err: unknown) {
+      return { error: err instanceof Error ? err.message : 'Failed to resolve tracking settings' };
+    }
+  }
+
   async function handleStartTrackItem(
     message: Extract<BackgroundMessage, { type: 'StartTrackItem' }>,
   ) {
-    const patternKey = getSavePattern(message.pageUrl);
+    const patternKey = message.contextUrl ?? getSavePattern(message.pageUrl);
     const storedPatterns = await urlPatterns.getValue();
     const matchedPattern = storedPatterns.find((e) => e.pattern === patternKey);
     const templateStr =
@@ -660,6 +737,8 @@ export default defineBackground(() => {
         debugMatchDomain: await debugMatchDomain.getValue(),
         recentTrackings: await recentTrackings.getValue(),
         maxRecentTrackings: await maxRecentTrackings.getValue(),
+        kimaiMetaField: await kimaiMetaField.getValue(),
+        oneClickStart: await oneClickStart.getValue(),
       };
       console.log(`${LOG_PREFIX} Settings exported at ${exportData.exportedAt}`);
       return { data: exportData };
@@ -696,6 +775,8 @@ export default defineBackground(() => {
       if (data.maxRecentTrackings !== undefined) {
         await maxRecentTrackings.setValue(clampMaxRecentTrackings(data.maxRecentTrackings));
       }
+      if (data.kimaiMetaField !== undefined) await kimaiMetaField.setValue(data.kimaiMetaField);
+      if (data.oneClickStart !== undefined) await oneClickStart.setValue(data.oneClickStart);
 
       console.log(`${LOG_PREFIX} Settings imported (exported at ${data.exportedAt})`);
       return { data: { imported: true } };
@@ -779,6 +860,7 @@ export default defineBackground(() => {
     GetProfileForDomainWithDebug: handleGetProfileForDomainWithDebug,
     LookupUrlPattern: handleLookupUrlPattern,
     StartTrackItem: handleStartTrackItem,
+    ResolveTrackSettings: handleResolveTrackSettings,
     GetUrlPatterns: handleGetUrlPatterns,
     DeleteUrlPattern: handleDeleteUrlPattern,
     CopyUrlPatternUp: handleCopyUrlPatternUp,

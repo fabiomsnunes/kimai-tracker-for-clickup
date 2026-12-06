@@ -173,6 +173,26 @@ function extractValue(scope: Element, selectorList: string): string {
   return '';
 }
 
+/** The last matching link's absolute href (or text), searching the whole page. */
+function extractContextUrl(selector: string | undefined): string | undefined {
+  if (!selector) return undefined;
+  const matches = deepQuerySelectorAll(document, selector);
+  const last = matches[matches.length - 1];
+  if (!last) return undefined;
+  const href = last instanceof HTMLAnchorElement ? last.href : last.getAttribute('href');
+  if (href) return new URL(href, window.location.href).href;
+  return last.textContent?.trim() || undefined;
+}
+
+/** The trimmed text of every element matching the selector, without duplicates. */
+function extractTags(selector: string | undefined): string[] | undefined {
+  if (!selector) return undefined;
+  const names = deepQuerySelectorAll(document, selector)
+    .map((el) => el.textContent?.trim() ?? '')
+    .filter(Boolean);
+  return [...new Set(names)];
+}
+
 /**
  * Find the anchor element for widget injection within a container.
  */
@@ -235,6 +255,8 @@ export function matchPage(profile: InstalledProfile): PageMatchResult | null {
           issueTitle,
           containerElement: container,
           anchorElement: anchor,
+          contextUrl: extractContextUrl(selectors.contextUrl),
+          tags: extractTags(selectors.tags),
         });
       }
     } else {
@@ -252,6 +274,8 @@ export function matchPage(profile: InstalledProfile): PageMatchResult | null {
             issueTitle,
             containerElement: document.body,
             anchorElement: anchor,
+            contextUrl: extractContextUrl(selectors.contextUrl),
+            tags: extractTags(selectors.tags),
           });
         }
       }
