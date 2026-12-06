@@ -437,7 +437,7 @@ export class KimaiOptions extends HTMLElement {
     cardFooter.className = 'card-footer';
 
     const projectLink = document.createElement('a');
-    projectLink.href = 'https://gitlab.lakedrops.com/jurgenhaas/kimai-bp';
+    projectLink.href = 'https://github.com/fabiomsnunes/kimai-tracker-for-clickup';
     projectLink.target = '_blank';
     projectLink.rel = 'noopener noreferrer';
     const projectIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -461,7 +461,7 @@ export class KimaiOptions extends HTMLElement {
     cardFooter.appendChild(separator);
 
     const issuesLink = document.createElement('a');
-    issuesLink.href = 'https://gitlab.lakedrops.com/jurgenhaas/kimai-bp/-/issues';
+    issuesLink.href = 'https://github.com/fabiomsnunes/kimai-tracker-for-clickup/issues';
     issuesLink.target = '_blank';
     issuesLink.rel = 'noopener noreferrer';
     const issuesIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
