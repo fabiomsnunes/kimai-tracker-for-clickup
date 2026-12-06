@@ -2,7 +2,7 @@
   "name": "kimai-tracker-for-clickup",
   "description": "Start Kimai timers from ClickUp tasks with one click. Fork of kimai-bp.",
   "license": "GPL-3.0-or-later",
-  "version": "0.2.3",
+  "version": "1.0.0",
   "type": "module",
   "packageManager": "pnpm@9.15.4",
   "scripts": {
