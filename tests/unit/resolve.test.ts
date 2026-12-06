@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { contextKeys, findByMeta, matchTags, metaHolds, pickActivity } from '~/lib/resolve';
-import type { Activity, Project, TimesheetEntry } from '~/lib/api/types';
+import type { Activity, Project } from '~/lib/api/types';
+import type { RecentTimesheet } from '~/lib/resolve';
 
 const LIST = 'https://app.clickup.com/9000001/v/li/12345678';
 const project = (
@@ -25,14 +26,15 @@ const activity = (id: number, projectId: number | null, meta?: string) => ({
   color: null,
   metaFields: meta === undefined ? [] : [{ name: 'clickup_lists', value: meta }],
 });
-const entry = (projectId: number, activityId: number): TimesheetEntry => ({
+// Shaped like Kimai's /api/timesheets/recent, which nests project and activity.
+const entry = (projectId: number, activityId: number): RecentTimesheet => ({
   id: 1,
   begin: '',
   end: null,
   duration: null,
   description: null,
-  project: projectId,
-  activity: activityId,
+  project: { id: projectId },
+  activity: { id: activityId },
   tags: [],
   user: 1,
   exported: false,

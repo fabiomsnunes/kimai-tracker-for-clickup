@@ -7,6 +7,18 @@
 
 import type { Activity, MetaField, Project, TimesheetEntry } from '~/lib/api/types';
 
+/**
+ * A timesheet from `/api/timesheets/recent`, which Kimai returns in its expanded
+ * form: project and activity are objects there, not IDs.
+ */
+export type RecentTimesheet = Omit<TimesheetEntry, 'project' | 'activity'> & {
+  project: number | { id: number };
+  activity: number | { id: number };
+};
+
+const entityId = (value: number | { id: number }): number =>
+  typeof value === 'number' ? value : value.id;
+
 /** The project and, when it can tell, the activity a context belongs to. */
 export interface MetaMatch {
   projectId: number;
@@ -67,12 +79,14 @@ export function findByMeta(
  */
 export function pickActivity(
   projectActivities: Activity[],
-  recent: TimesheetEntry[],
+  recent: RecentTimesheet[],
   projectId: number,
 ): number | null {
   const available = new Set(projectActivities.map((a) => a.id));
-  const lastUsed = recent.find((t) => t.project === projectId && available.has(t.activity));
-  if (lastUsed) return lastUsed.activity;
+  const lastUsed = recent.find(
+    (t) => entityId(t.project) === projectId && available.has(entityId(t.activity)),
+  );
+  if (lastUsed) return entityId(lastUsed.activity);
   return projectActivities.length === 1 ? (projectActivities[0]?.id ?? null) : null;
 }
 
