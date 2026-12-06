@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { contextKeys, findByMeta, matchTags, metaHolds, pickActivity } from '~/lib/resolve';
 import type { Activity, Project, TimesheetEntry } from '~/lib/api/types';
 
-const LIST = 'https://app.clickup.com/2450702/v/li/17352238';
+const LIST = 'https://app.clickup.com/9000001/v/li/12345678';
 const project = (
   id: number,
   meta?: string,
@@ -41,7 +41,7 @@ const entry = (projectId: number, activityId: number): TimesheetEntry => ({
 
 describe('contextKeys', () => {
   it('gives the URL and its last segment', () => {
-    expect(contextKeys(LIST)).toEqual([LIST, '17352238']);
+    expect(contextKeys(LIST)).toEqual([LIST, '12345678']);
   });
   it('keeps plain text as is', () => {
     expect(contextKeys('Website')).toEqual(['Website']);
@@ -51,14 +51,14 @@ describe('contextKeys', () => {
 describe('metaHolds', () => {
   it('finds an ID among several separated values', () => {
     expect(
-      metaHolds([{ name: 'clickup_lists', value: '1, 17352238\n99' }], 'clickup_lists', [
-        '17352238',
+      metaHolds([{ name: 'clickup_lists', value: '1, 12345678\n99' }], 'clickup_lists', [
+        '12345678',
       ]),
     ).toBe(true);
   });
   it('does not match a partial ID', () => {
     expect(
-      metaHolds([{ name: 'clickup_lists', value: '173522380' }], 'clickup_lists', ['17352238']),
+      metaHolds([{ name: 'clickup_lists', value: '123456780' }], 'clickup_lists', ['12345678']),
     ).toBe(false);
   });
 });
@@ -66,15 +66,15 @@ describe('metaHolds', () => {
 describe('findByMeta', () => {
   it('prefers an activity listing the context over its project', () => {
     const match = findByMeta(
-      [project(61, '17352238')],
-      [activity(28, 61, '17352238')],
+      [project(61, '12345678')],
+      [activity(28, 61, '12345678')],
       'clickup_lists',
       LIST,
     );
     expect(match).toEqual({ projectId: 61, activityId: 28 });
   });
   it('falls back to the project with no activity', () => {
-    expect(findByMeta([project(10, '17352238')], [], 'clickup_lists', LIST)).toEqual({
+    expect(findByMeta([project(10, '12345678')], [], 'clickup_lists', LIST)).toEqual({
       projectId: 10,
       activityId: null,
     });
