@@ -90,9 +90,9 @@ describe('Storage definitions', () => {
     expect(value).toEqual([]);
   });
 
-  it('should define profileRepositoryUrl with GitLab URL default', async () => {
+  it('should default profileRepositoryUrl to the profiles in this repository', async () => {
     const value = await profileRepositoryUrl.getValue();
-    expect(value).toContain('gitlab.lakedrops.com');
+    expect(value).toContain('fabiomsnunes/kimai-tracker-for-clickup');
     expect(value).toContain('/profiles');
   });
 

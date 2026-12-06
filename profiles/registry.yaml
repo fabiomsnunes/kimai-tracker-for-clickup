@@ -43,3 +43,13 @@ profiles:
       - drupal.org
       - www.drupal.org
     filename: drupal.yaml
+
+  - id: clickup
+    name: ClickUp
+    description: 'Detects the open task in the ClickUp task view, remembers settings per list and adds its tags.'
+    profileVersion: '1.0.0'
+    platform: ClickUp
+    platformVersionMin: '3.0'
+    domains:
+      - app.clickup.com
+    filename: clickup.yaml
