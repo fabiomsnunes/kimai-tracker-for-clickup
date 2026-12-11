@@ -25,8 +25,12 @@ export default defineConfig({
   }),
   manifest: {
     name: 'Kimai Tracker for ClickUp',
-    description: 'Start Kimai timers from ClickUp tasks with one click.',
+    description: 'Track Kimai time from ClickUp tasks, and edit your entries from the toolbar.',
     permissions: ['storage', 'alarms'],
+    // The Track dialog on ClickUp shows the extension's icon.
+    web_accessible_resources: [
+      { resources: ['icon-48.png'], matches: ['https://app.clickup.com/*'] },
+    ],
     host_permissions: ['https://*/*', 'http://*/*'],
     browser_specific_settings: {
       gecko: {

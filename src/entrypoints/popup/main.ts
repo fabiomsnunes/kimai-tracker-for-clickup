@@ -1,5 +1,5 @@
 /**
- * Toolbar popup, after Clockify's extension. The list view shows the timer
+ * Toolbar popup. The list view shows the timer
  * (start one, or the running one: click it to edit, click the clock to stop)
  * and the entries by day; a click on an entry opens the edit view.
  */
@@ -24,55 +24,79 @@ import type { ProjectChoice } from '~/ui/pickers';
 import { ICONS, THEME, colorOf, esc } from '~/ui/theme';
 
 const STYLES = `
-  .kt { background: var(--kt-bg); min-height: 120px; }
-  .head { display: flex; align-items: center; gap: 4px; padding: 10px 14px; background: #fff; border-bottom: 1px dashed var(--kt-line); }
-  .logo { flex: 1; font-size: 19px; font-weight: 500; color: var(--kt-blue); letter-spacing: -.01em; }
-  .icon { width: 32px; height: 32px; border: 0; border-radius: 50%; background: none; color: #78909c; cursor: pointer; font-size: 17px; display: grid; place-items: center; }
-  .icon:hover { background: var(--kt-bg); color: var(--kt-text); }
-  .timer { margin: 14px; background: #fff; border: 1px solid var(--kt-line); }
-  .timer-row { display: flex; align-items: stretch; }
-  .timer-row .kt-input { border: 0; padding: 14px 12px; }
-  .timer-row .kt-btn { margin: 6px; }
-  .timer-extra { display: flex; gap: 8px; padding: 0 6px 6px; }
+  .kt { margin: 0; background: var(--kt-bg); min-height: 120px; }
+  .head { display: flex; align-items: center; gap: 2px; padding: 10px 10px 10px 14px; }
+  .brand { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; font-weight: 650; letter-spacing: -.01em; }
+  .brand img { width: 20px; height: 20px; }
+  .week { margin-right: 6px; padding: 3px 9px; border-radius: 999px; background: var(--kt-card); border: 1px solid var(--kt-line); color: var(--kt-soft); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .week b { color: var(--kt-text); font-weight: 600; }
+  .icon { width: 32px; height: 32px; border: 0; border-radius: 8px; background: none; color: var(--kt-muted); cursor: pointer; display: grid; place-items: center; }
+  .icon:hover { background: var(--kt-hover); color: var(--kt-text); }
+  .round { flex: none; width: 40px; height: 40px; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer; transition: transform .1s, background .12s; }
+  .round:active { transform: scale(.94); }
+  .round.go { background: var(--kt-accent); color: var(--kt-on-accent); }
+  .round.go:hover { background: var(--kt-accent-strong); }
+  .round.halt { background: var(--kt-stop); color: #fff; }
+  .round.halt:hover { filter: brightness(.92); }
+
+  .timer { margin: 0 12px 12px; padding: 10px; background: var(--kt-card); border: 1px solid var(--kt-line); border-radius: 14px; }
+  .timer-row { display: flex; align-items: center; gap: 8px; }
+  .timer-row .kt-input, .timer-row .kt-input:focus { border: 0; padding: 8px 4px; font-size: 14.5px; background: none; box-shadow: none; outline: none; }
+  .timer:focus-within:not(.live) { border-color: var(--kt-accent); box-shadow: 0 0 0 3px var(--kt-accent-soft); }
+  .timer-extra { display: flex; gap: 6px; margin-top: 6px; }
   .timer-extra .kt-picker:first-child { flex: 1.6; }
   .timer-extra .kt-picker:last-child { flex: 1; }
-  .timer-extra .kt-field { min-height: 34px; padding: 5px 10px; font-size: 13px; border-color: var(--kt-line-soft); }
-  .running-desc { flex: 1; min-width: 0; padding: 10px 12px; cursor: pointer; }
-  .running-desc .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .running-desc .proj { font-size: 12px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .clock { margin: 6px; padding: 0 16px; border: 0; border-radius: 2px; background: var(--kt-red); color: #fff; font-size: 17px; font-variant-numeric: tabular-nums; cursor: pointer; min-width: 112px; }
-  .clock:hover { filter: brightness(.93); }
-  .error { margin: 0 14px 10px; padding: 8px 12px; background: #fdecea; color: #b71c1c; border-radius: 2px; font-size: 13px; }
-  .days { padding: 0 14px 14px; border-top: 1px dashed var(--kt-line); padding-top: 14px; }
-  .day { background: #fff; border: 1px solid var(--kt-line); margin-bottom: 12px; }
-  .day-head { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 14px; background: #e4eaee; color: #555; font-size: 13px; }
-  .day-head b { color: var(--kt-text); font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; }
-  .entry { display: flex; align-items: center; gap: 8px; padding: 10px 6px 10px 14px; border-top: 1px solid var(--kt-line-soft); cursor: pointer; }
-  .entry:hover { background: #f7fafb; }
+  .timer-extra .kt-field { min-height: 32px; padding: 4px 10px; font-size: 12.5px; border-color: transparent; background: var(--kt-bg); }
+  .timer-extra .kt-field:hover { border-color: var(--kt-line); }
+  .timer.live { background: var(--kt-accent-soft); border-color: transparent; }
+  .live-main { flex: 1; min-width: 0; padding: 2px 4px; cursor: pointer; border-radius: 8px; }
+  .live-clock { display: flex; align-items: center; gap: 8px; font-size: 24px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .pulse { width: 9px; height: 9px; border-radius: 50%; background: var(--kt-accent); animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .25; } }
+  @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+  .live-desc { margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .live-main .entry-proj { margin-top: 1px; }
+
+  .error { margin: 0 12px 10px; padding: 8px 12px; background: var(--kt-stop-soft); color: var(--kt-stop); border-radius: 8px; font-size: 13px; }
+  .days { padding: 0 12px 12px; }
+  .day { margin-bottom: 14px; }
+  .day-head { display: flex; justify-content: space-between; align-items: baseline; padding: 0 4px 6px; color: var(--kt-muted); font-size: 12px; font-weight: 600; }
+  .day-head b { color: var(--kt-soft); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .day-list { background: var(--kt-card); border: 1px solid var(--kt-line); border-radius: var(--kt-radius); overflow: hidden; }
+  .entry { position: relative; display: flex; align-items: center; gap: 8px; padding: 9px 6px 9px 16px; cursor: pointer; }
+  .entry + .entry { border-top: 1px solid var(--kt-line-soft); }
+  .entry::before { content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--bar); }
+  .entry:hover { background: var(--kt-hover); }
   .entry-main { flex: 1; min-width: 0; }
   .entry-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .entry-desc.none { color: var(--kt-muted); }
-  .entry-proj { font-size: 12px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .entry-desc.none { color: var(--kt-muted); font-style: italic; }
+  .entry-proj { font-size: 12px; color: var(--kt-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .entry-proj .client { color: var(--kt-muted); }
-  .entry-dur { color: #666; font-size: 13px; font-variant-numeric: tabular-nums; }
-  .entry.is-running .entry-dur { color: var(--kt-red); }
-  .play { width: 34px; height: 34px; border: 0; border-radius: 50%; background: none; color: #90a4ae; cursor: pointer; display: grid; place-items: center; }
-  .play:hover { background: var(--kt-bg); color: var(--kt-blue); }
+  .entry-dur { color: var(--kt-soft); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .entry.is-running .entry-dur { color: var(--kt-accent); font-weight: 600; }
+  .play { width: 30px; height: 30px; border: 0; border-radius: 50%; background: none; color: var(--kt-muted); cursor: pointer; display: grid; place-items: center; opacity: 0; transition: opacity .12s; }
+  .entry:hover .play, .play:focus-visible { opacity: 1; }
+  .play:hover { background: var(--kt-accent); color: var(--kt-on-accent); }
   .more { display: block; margin: 0 auto; }
   .empty, .loading { padding: 28px 14px; text-align: center; color: var(--kt-muted); }
 
   /* Edit view */
-  .edit { padding: 14px; display: grid; gap: 12px; }
-  .times { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: #fff; border: 1px solid var(--kt-line); }
-  .times-fields { flex: 1; display: grid; gap: 6px; }
-  .times label { display: flex; align-items: center; gap: 8px; color: var(--kt-muted); font-size: 13px; }
-  .times label span { width: 38px; }
-  .times input { border: 1px solid transparent; border-radius: 2px; padding: 3px 4px; background: none; color: var(--kt-text); font: inherit; }
-  .times input:hover, .times input:focus { border-color: var(--kt-line); outline: none; }
-  .times .dur { font-size: 22px; font-variant-numeric: tabular-nums; padding-left: 12px; border-left: 1px dashed var(--kt-line); }
-  textarea.kt-input { resize: none; height: 76px; }
-  .actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .actions .right { display: flex; align-items: center; gap: 8px; }
+  .edit { padding: 0 12px 14px; display: grid; gap: 12px; }
+  .edit-title { flex: 1; font-weight: 650; }
+  .times { display: grid; grid-template-columns: 1fr 1fr auto; background: var(--kt-card); border: 1px solid var(--kt-line); border-radius: var(--kt-radius); }
+  .cell { display: grid; gap: 2px; padding: 8px 10px; min-width: 0; }
+  .cell + .cell { border-left: 1px solid var(--kt-line-soft); }
+  .cell small { color: var(--kt-muted); font-size: 11px; font-weight: 600; }
+  .cell input { width: 100%; border: 1px solid transparent; border-radius: 6px; padding: 2px 4px; margin-left: -4px; background: none; color: var(--kt-text); font: inherit; }
+  .cell input[type=date] { color: var(--kt-soft); font-size: 12px; }
+  .cell input:hover, .cell input:focus { border-color: var(--kt-line); outline: none; }
+  .cell .dur { font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; padding-top: 2px; }
+  .field { display: grid; gap: 5px; }
+  .field > small { color: var(--kt-muted); font-size: 11px; font-weight: 600; padding-left: 2px; }
+  textarea.kt-input { resize: none; height: 68px; }
+  .actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 2px; }
+  .actions .right { display: flex; align-items: center; gap: 6px; }
+  .actions .danger { display: inline-flex; align-items: center; gap: 5px; }
 `;
 
 const app = document.getElementById('app')!;
@@ -124,10 +148,19 @@ async function change(action: () => Promise<unknown>): Promise<void> {
   renderList();
 }
 
-function header(extra = ''): string {
-  return `<div class="head"><span class="logo">Kimai</span>${extra}
+function header(left?: string): string {
+  const brand = `<span class="brand"><img class="kt-logo" src="/icon-32.png" alt="">Kimai Tracker</span>`;
+  return `<div class="head">${left ?? brand}
+    ${left ? '' : `<span class="week" title="Tracked since Monday">This week <b data-week>${hms(weekSeconds())}</b></span>`}
     <button class="icon" data-act="kimai" title="Open Kimai">${ICONS.external}</button>
     <button class="icon" data-act="settings" title="Settings">${ICONS.settings}</button></div>`;
+}
+
+function weekSeconds(): number {
+  const monday = mondayOf(new Date()).getTime();
+  return state.entries
+    .filter((e) => new Date(e.begin).getTime() >= monday)
+    .reduce((sum, e) => sum + entrySeconds(e), 0);
 }
 
 function bindHeader(): void {
@@ -142,9 +175,8 @@ function bindHeader(): void {
 }
 
 function projectLine(e: TrackerEntry): string {
-  const color = esc(colorOf(e.project.color));
-  const task = e.activity.project !== null ? ` - ${esc(e.activity.name)}` : '';
-  return `<span class="kt-dot" style="background:${color}"></span><span style="color:${color}">${esc(e.project.name)}</span>${task}<span class="client"> - ${esc(e.project.customer.name)}</span>`;
+  const task = e.activity.project !== null ? ` / ${esc(e.activity.name)}` : '';
+  return `${esc(e.project.name)}${task}<span class="client"> · ${esc(e.project.customer.name)}</span>`;
 }
 
 // ------------------------------------------------------------------ list view
@@ -155,16 +187,17 @@ function renderList(): void {
   const days = groupByDay(state.entries);
 
   const timer = active
-    ? `<div class="timer"><div class="timer-row">
-        <div class="running-desc" data-edit="${active.id}" title="Edit">
-          <div class="text">${active.description ? esc(active.description) : '<span class="kt-placeholder">(no description)</span>'}</div>
-          <div class="proj entry-proj">${projectLine(active)}</div>
+    ? `<div class="timer live"><div class="timer-row">
+        <div class="live-main" data-edit="${active.id}" title="Edit">
+          <div class="live-clock"><span class="pulse"></span><span class="clock">${hms(entrySeconds(active))}</span></div>
+          <div class="live-desc">${active.description ? esc(active.description) : '<span class="kt-placeholder">(no description)</span>'}</div>
+          <div class="entry-proj">${projectLine(active)}</div>
         </div>
-        <button class="clock" data-act="stop" title="Stop">${hms(entrySeconds(active))}</button>
+        <button class="round halt" data-act="stop" title="Stop" aria-label="Stop">${ICONS.stop}</button>
       </div></div>`
     : `<div class="timer"><div class="timer-row">
         <input class="kt-input" data-draft="description" placeholder="What are you working on?" value="${esc(state.draft.description)}" autocomplete="off">
-        <button class="kt-btn" data-act="start">Start</button>
+        <button class="round go" data-act="start" title="Start" aria-label="Start">${ICONS.play}</button>
       </div><div class="timer-extra" data-extra></div></div>`;
 
   const list = days.length
@@ -172,10 +205,12 @@ function renderList(): void {
         .map(
           (
             d,
-          ) => `<div class="day"><div class="day-head"><span>${esc(dayTitle(d.day))}</span><span>Total: <b data-day-total="${d.day}">${hms(d.total)}</b></span></div>
+          ) => `<div class="day"><div class="day-head"><span>${esc(dayTitle(d.day))}</span><b data-day-total="${d.day}">${hms(d.total)}</b></div><div class="day-list">
           ${d.entries
             .map(
-              (e) => `<div class="entry${e.end === null ? ' is-running' : ''}" data-edit="${e.id}">
+              (
+                e,
+              ) => `<div class="entry${e.end === null ? ' is-running' : ''}" data-edit="${e.id}" style="--bar:${esc(colorOf(e.project.color))}">
                 <div class="entry-main">
                   <div class="entry-desc${e.description ? '' : ' none'}">${e.description ? esc(e.description) : '(no description)'}</div>
                   <div class="entry-proj">${projectLine(e)}</div>
@@ -184,7 +219,7 @@ function renderList(): void {
                 ${e.end === null ? '' : `<button class="play" data-continue="${e.id}" title="Start this again">${ICONS.play}</button>`}
               </div>`,
             )
-            .join('')}</div>`,
+            .join('')}</div></div>`,
         )
         .join('')
     : '<div class="empty">No time tracked these two weeks</div>';
@@ -202,6 +237,8 @@ function renderList(): void {
       const today = groupByDay(state.entries).find((d) => d.entries.includes(active));
       const total = today && app.querySelector(`[data-day-total="${today.day}"]`);
       if (total) total.textContent = hms(today.total);
+      const week = app.querySelector('[data-week]');
+      if (week) week.textContent = hms(weekSeconds());
     }, 1000);
   } else if (state.lookups) {
     const extra = app.querySelector('[data-extra]')!;
@@ -277,22 +314,20 @@ function renderEdit(entry: TrackerEntry): void {
     tags: [...entry.tags],
   };
 
-  app.innerHTML = `${header('<button class="kt-link" data-act="back">&#8249; Back</button>')}
+  app.innerHTML = `${header(`<button class="icon" data-act="back" title="Back" aria-label="Back">${ICONS.back}</button><span class="edit-title">${isRunning ? 'Running entry' : 'Edit entry'}</span>`)}
     <div class="edit">
       <div class="times">
-        <div class="times-fields">
-          <label><span>Start</span><input type="time" data-t="begin" value="${hm(begin)}"><input type="date" data-t="date" value="${ymd(begin)}"></label>
-          ${isRunning ? '' : `<label><span>End</span><input type="time" data-t="end" value="${end ? hm(end) : ''}"></label>`}
-        </div>
-        <span class="dur" data-dur>${hms(entrySeconds(entry))}</span>
+        <label class="cell"><small>Start</small><input type="time" data-t="begin" value="${hm(begin)}"><input type="date" data-t="date" value="${ymd(begin)}"></label>
+        <label class="cell"><small>End</small>${isRunning ? '<span class="entry-proj" style="padding-top:3px">Running</span>' : `<input type="time" data-t="end" value="${end ? hm(end) : ''}">`}</label>
+        <div class="cell"><small>Duration</small><span class="dur" data-dur>${hms(entrySeconds(entry))}</span></div>
       </div>
-      <textarea class="kt-input" data-f="description" placeholder="Description">${esc(edited.description)}</textarea>
-      <div data-f="project"></div>
-      <div data-f="tags"></div>
+      <label class="field"><small>Description</small><textarea class="kt-input" data-f="description" placeholder="What did you work on?">${esc(edited.description)}</textarea></label>
+      <div class="field"><small>Project</small><div data-f="project"></div></div>
+      <div class="field"><small>Tags</small><div data-f="tags"></div></div>
       ${state.error ? `<div class="error" style="margin:0">${esc(state.error)}</div>` : ''}
       <div class="actions">
-        <button class="kt-link danger" data-act="delete">Delete</button>
-        <div class="right"><button class="kt-link" data-act="back">Cancel</button><button class="kt-btn" data-act="done">Done</button></div>
+        <button class="kt-link danger" data-act="delete">${ICONS.trash}<span>Delete</span></button>
+        <div class="right"><button class="kt-link" data-act="back">Cancel</button><button class="kt-btn" data-act="done">Save</button></div>
       </div>
     </div>`;
   bindHeader();
@@ -357,7 +392,7 @@ function renderEdit(entry: TrackerEntry): void {
     // A second click confirms: no dialog in a popup.
     if (!del.dataset['armed']) {
       del.dataset['armed'] = '1';
-      del.textContent = 'Click again to delete';
+      del.querySelector('span')!.textContent = 'Click again to delete';
       return;
     }
     void change(() => api('DELETE', `/timesheets/${entry.id}`));

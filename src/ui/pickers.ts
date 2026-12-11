@@ -1,5 +1,5 @@
 /**
- * Project and tag pickers, as in Clockify: a field that opens a searchable list.
+ * Project and tag pickers: a field that opens a searchable list.
  * Projects are grouped by client; a project with tasks of its own lists them
  * under it. Used by the popup and by the Track dialog on ClickUp.
  */
@@ -71,8 +71,8 @@ export function projectLabel(lookups: Lookups, choice: ProjectChoice | null): st
   const project = lookups.projects.find((p) => p.id === choice.projectId);
   if (!project) return '<span class="kt-placeholder">Project</span>';
   const activity = lookups.activities.find((a) => a.id === choice.activityId);
-  const task = activity && activity.project !== null ? `: ${esc(activity.name)}` : '';
-  return `<span class="kt-dot" style="background:${esc(colorOf(project.color))}"></span><span style="color:${esc(colorOf(project.color))}">${esc(project.name)}${task}</span> <span class="kt-placeholder">- ${esc(project.customerName)}</span>`;
+  const task = activity && activity.project !== null ? ` / ${esc(activity.name)}` : '';
+  return `<span class="kt-dot" style="background:${esc(colorOf(project.color))}"></span>${esc(project.name)}${task} <span class="kt-placeholder">· ${esc(project.customerName)}</span>`;
 }
 
 /** The task a project starts on when only the project is picked. */
@@ -91,7 +91,7 @@ export function projectPicker(
   const el = document.createElement('div');
   el.className = 'kt-picker';
   el.innerHTML =
-    '<button type="button" class="kt-field"><span class="kt-value"></span><span class="kt-caret">&#9660;</span></button>';
+    '<button type="button" class="kt-field"><span class="kt-value"></span><span class="kt-caret"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></span></button>';
   const field = el.querySelector<HTMLButtonElement>('.kt-field')!;
   const picker: Picker<ProjectChoice | null> = {
     el,
@@ -208,7 +208,7 @@ export function tagPicker(
   const el = document.createElement('div');
   el.className = 'kt-picker kt-right';
   el.innerHTML =
-    '<button type="button" class="kt-field" title="Tags"><span class="kt-value"></span><span class="kt-caret">&#9660;</span></button>';
+    '<button type="button" class="kt-field" title="Tags"><span class="kt-value"></span><span class="kt-caret"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></span></button>';
   const field = el.querySelector<HTMLButtonElement>('.kt-field')!;
   const known = new Set(lookups.tags);
   const picker: Picker<string[]> = {

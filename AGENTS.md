@@ -8,8 +8,10 @@ ClickUp. Hosted on GitHub (`fabiomsnunes/kimai-tracker-for-clickup`).
 - **Storage keys are kept across versions** (`src/lib/storage.ts`): renaming one loses the
   user's URL, token or remembered lists on update.
 - **ClickUp selectors** live in `src/lib/clickup.ts` only.
-- **Look:** Clockify's extension (light grey page, white cards, blue start, red running
-  clock). Shared styles and pickers in `src/ui/`.
+- **Look:** our own (the icon's green, rounded cards, round start/stop buttons), never a
+  copy of another tracker. Light and dark follow `prefers-color-scheme` through the
+  `--kt-*` variables in `src/ui/theme.ts`; no hard-coded colours in pages. Shared styles and
+  pickers in `src/ui/`.
 - **Checks before a PR:** `pnpm typecheck && pnpm lint && pnpm format:check && pnpm test:unit
   && pnpm build:chrome` (the same as CI). For UI changes, load `.output/chrome-mv3` in a
   browser against a real Kimai and look at it.

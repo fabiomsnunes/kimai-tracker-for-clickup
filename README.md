@@ -1,8 +1,8 @@
 # Kimai Tracker for ClickUp
 
 A Chrome/Brave extension for tracking time in [Kimai](https://www.kimai.org/) while you work
-in ClickUp. It works the way Clockify's extension does: a Track button on every task, and a
-toolbar popup with the running timer and your recent entries.
+in ClickUp: a Track button on every task, and a toolbar popup with the running timer and
+your recent entries. It follows the browser's light or dark theme.
 
 Not affiliated with ClickUp or Kimai.
 
@@ -20,9 +20,10 @@ Not affiliated with ClickUp or Kimai.
 ## The toolbar popup
 
 - At the top, the timer. Type what you are working on, pick a project and tags, and press
-  **Start**. While a timer runs, click its description to edit it and the red clock to stop it.
-- Below it, this week's and last week's entries by day, with each day's total. **▶** starts an
-  entry again. Click an entry to edit it: start, end and date, description, project and task,
+  **▶**. While a timer runs, click it to edit it and **■** to stop it. The header shows the
+  week's total.
+- Below it, this week's and last week's entries by day, with each day's total. **▶** (on
+  hover) starts an entry again. Click an entry to edit it: start, end and date, description, project and task,
   tags. **Delete** asks for a second click.
 - **Load previous week** goes further back.
 
@@ -32,8 +33,9 @@ Not affiliated with ClickUp or Kimai.
    folder you keep (the browser loads the extension from it).
 2. Open `chrome://extensions` (or `brave://extensions`), turn on **Developer mode**, click
    **Load unpacked** and pick the folder.
-3. Open the extension's settings, enter your Kimai URL and an API token (in Kimai: your
-   profile, **API access**) and click **Save**.
+3. Open the extension's settings (they open in a tab), enter your Kimai URL and an API token
+   (in Kimai: your profile, **API access**) and click **Save and test**. The settings also
+   list the ClickUp lists that remember a project, to forget one.
 
 To update, replace the folder's contents with the new release and click reload on the
 extension's card. Loading it from a different folder installs a second copy, without your

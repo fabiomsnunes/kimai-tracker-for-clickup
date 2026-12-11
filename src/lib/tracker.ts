@@ -1,5 +1,5 @@
 /**
- * Pure helpers for the tracker popup: Clockify-style list of entries by day,
+ * Pure helpers for the tracker popup: the list of entries by day,
  * labels and the date/time maths of editing an entry.
  *
  * Kimai reads and writes local times in the user's timezone as
@@ -62,7 +62,7 @@ export const hm = (d: Date): string => `${pad(d.getHours())}:${pad(d.getMinutes(
 /** What Kimai expects for begin and end: local time without an offset. */
 export const localStamp = (d: Date): string => `${ymd(d)}T${hm(d)}:${pad(d.getSeconds())}`;
 
-/** Seconds as `H:MM:SS`, as Clockify shows durations. */
+/** Seconds as `H:MM:SS`. */
 export function hms(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
   return `${Math.floor(s / 3600)}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;

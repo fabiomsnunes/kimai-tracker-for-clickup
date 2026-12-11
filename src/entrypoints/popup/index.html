@@ -8,12 +8,18 @@
       body {
         margin: 0;
         width: 400px;
-        background: #f2f6f8;
+        background: #f4f5f2;
+      }
+      @media (prefers-color-scheme: dark) {
+        html,
+        body {
+          background: #121513;
+        }
       }
     </style>
   </head>
-  <body>
-    <div id="app" class="kt"></div>
+  <body class="kt">
+    <div id="app"></div>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>
