@@ -55,7 +55,14 @@ function dropdown(wrapper: HTMLElement, buildMenu: (menu: HTMLElement) => void) 
   };
 }
 
-const matches = (text: string, query: string) => text.toLowerCase().includes(query);
+/** Every word of the query appears in the text ("wplus tasks" finds Tasks - WPlus). */
+const matches = (text: string, query: string) => {
+  const haystack = text.toLowerCase();
+  return query
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((word) => haystack.includes(word));
+};
 
 export function projectLabel(lookups: Lookups, choice: ProjectChoice | null): string {
   if (!choice) return '<span class="kt-placeholder">Project</span>';
@@ -81,7 +88,8 @@ export function projectPicker(
 ): Picker<ProjectChoice | null> {
   const el = document.createElement('div');
   el.className = 'kt-picker';
-  el.innerHTML = '<button type="button" class="kt-field"><span class="kt-value"></span><span class="kt-caret">&#9660;</span></button>';
+  el.innerHTML =
+    '<button type="button" class="kt-field"><span class="kt-value"></span><span class="kt-caret">&#9660;</span></button>';
   const field = el.querySelector<HTMLButtonElement>('.kt-field')!;
   const picker: Picker<ProjectChoice | null> = {
     el,
@@ -105,11 +113,11 @@ export function projectPicker(
       const byClient = new Map<string, TrackerProject[]>();
       for (const p of lookups.projects) {
         const ownTasks = lookups.activities.filter((a) => a.project === p.id);
+        const projectText = `${p.name} ${p.customerName}`;
         const hit =
           !query ||
-          matches(p.name, query) ||
-          matches(p.customerName, query) ||
-          ownTasks.some((t) => matches(t.name, query));
+          matches(projectText, query) ||
+          ownTasks.some((t) => matches(`${t.name} ${projectText}`, query));
         if (!hit) continue;
         const list = byClient.get(p.customerName) ?? [];
         list.push(p);
@@ -127,14 +135,18 @@ export function projectPicker(
               const ownTasks = lookups.activities
                 .filter((a) => a.project === p.id)
                 .sort((a, b) => a.name.localeCompare(b.name));
-              const taskHit = query && ownTasks.some((t) => matches(t.name, query));
-              const showTasks = expanded.has(p.id) || !!taskHit;
+              const projectText = `${p.name} ${p.customerName}`;
+              const taskHit =
+                !!query &&
+                !matches(projectText, query) &&
+                ownTasks.some((t) => matches(`${t.name} ${projectText}`, query));
+              const showTasks = expanded.has(p.id) || taskHit;
               html.push(
                 `<button type="button" class="kt-option" data-project="${p.id}"><span class="kt-dot" style="background:${esc(colorOf(p.color))}"></span><span class="kt-name">${esc(p.name)}</span>${ownTasks.length ? `<span class="kt-count" data-expand="${p.id}">${ownTasks.length} ${ownTasks.length === 1 ? 'task' : 'tasks'} ${showTasks ? '&#9652;' : '&#9662;'}</span>` : ''}</button>`,
               );
               if (showTasks) {
                 ownTasks
-                  .filter((t) => !query || !taskHit || matches(t.name, query) || matches(p.name, query))
+                  .filter((t) => !taskHit || matches(`${t.name} ${projectText}`, query))
                   .forEach((t) =>
                     html.push(
                       `<button type="button" class="kt-option kt-task" data-project="${p.id}" data-task="${t.id}"><span class="kt-name">${esc(t.name)}</span></button>`,
@@ -192,7 +204,7 @@ export function tagPicker(
   onChange: (tags: string[]) => void,
 ): Picker<string[]> {
   const el = document.createElement('div');
-  el.className = 'kt-picker';
+  el.className = 'kt-picker kt-right';
   el.innerHTML =
     '<button type="button" class="kt-field" title="Tags"><span class="kt-value"></span><span class="kt-caret">&#9660;</span></button>';
   const field = el.querySelector<HTMLButtonElement>('.kt-field')!;

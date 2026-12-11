@@ -21,7 +21,7 @@ import {
 import type { TrackerEntry } from '~/lib/tracker';
 import { projectPicker, tagPicker } from '~/ui/pickers';
 import type { ProjectChoice } from '~/ui/pickers';
-import { THEME, colorOf, esc } from '~/ui/theme';
+import { ICONS, THEME, colorOf, esc } from '~/ui/theme';
 
 const STYLES = `
   .kt { background: var(--kt-bg); min-height: 120px; }
@@ -56,7 +56,7 @@ const STYLES = `
   .entry-proj .client { color: var(--kt-muted); }
   .entry-dur { color: #666; font-size: 13px; font-variant-numeric: tabular-nums; }
   .entry.is-running .entry-dur { color: var(--kt-red); }
-  .play { width: 34px; height: 34px; border: 0; border-radius: 50%; background: none; color: #90a4ae; cursor: pointer; font-size: 15px; }
+  .play { width: 34px; height: 34px; border: 0; border-radius: 50%; background: none; color: #90a4ae; cursor: pointer; display: grid; place-items: center; }
   .play:hover { background: var(--kt-bg); color: var(--kt-blue); }
   .more { display: block; margin: 0 auto; }
   .empty, .loading { padding: 28px 14px; text-align: center; color: var(--kt-muted); }
@@ -126,8 +126,8 @@ async function change(action: () => Promise<unknown>): Promise<void> {
 
 function header(extra = ''): string {
   return `<div class="head"><span class="logo">Kimai</span>${extra}
-    <button class="icon" data-act="kimai" title="Open Kimai">&#8599;</button>
-    <button class="icon" data-act="settings" title="Settings">&#9881;</button></div>`;
+    <button class="icon" data-act="kimai" title="Open Kimai">${ICONS.external}</button>
+    <button class="icon" data-act="settings" title="Settings">${ICONS.settings}</button></div>`;
 }
 
 function bindHeader(): void {
@@ -170,7 +170,9 @@ function renderList(): void {
   const list = days.length
     ? days
         .map(
-          (d) => `<div class="day"><div class="day-head"><span>${esc(dayTitle(d.day))}</span><span>Total: <b>${hms(d.total)}</b></span></div>
+          (
+            d,
+          ) => `<div class="day"><div class="day-head"><span>${esc(dayTitle(d.day))}</span><span>Total: <b data-day-total="${d.day}">${hms(d.total)}</b></span></div>
           ${d.entries
             .map(
               (e) => `<div class="entry${e.end === null ? ' is-running' : ''}" data-edit="${e.id}">
@@ -179,7 +181,7 @@ function renderList(): void {
                   <div class="entry-proj">${projectLine(e)}</div>
                 </div>
                 <span class="entry-dur" data-dur="${e.id}">${hms(entrySeconds(e))}</span>
-                ${e.end === null ? '' : `<button class="play" data-continue="${e.id}" title="Start this again">&#9654;</button>`}
+                ${e.end === null ? '' : `<button class="play" data-continue="${e.id}" title="Start this again">${ICONS.play}</button>`}
               </div>`,
             )
             .join('')}</div>`,
@@ -197,6 +199,9 @@ function renderList(): void {
       app.querySelector('.clock')!.textContent = seconds;
       const row = app.querySelector(`[data-dur="${active.id}"]`);
       if (row) row.textContent = seconds;
+      const today = groupByDay(state.entries).find((d) => d.entries.includes(active));
+      const total = today && app.querySelector(`[data-day-total="${today.day}"]`);
+      if (total) total.textContent = hms(today.total);
     }, 1000);
   } else if (state.lookups) {
     const extra = app.querySelector('[data-extra]')!;
@@ -231,7 +236,11 @@ function renderList(): void {
   );
   app.querySelectorAll<HTMLElement>('[data-continue]').forEach((btn) =>
     btn.addEventListener('click', () =>
-      change(() => api('PATCH', `/timesheets/${btn.dataset['continue']}/restart`, undefined, { copy: 'all' })),
+      change(() =>
+        api('PATCH', `/timesheets/${btn.dataset['continue']}/restart`, undefined, {
+          copy: 'all',
+        }),
+      ),
     ),
   );
 }
@@ -288,12 +297,12 @@ function renderEdit(entry: TrackerEntry): void {
     </div>`;
   bindHeader();
 
-  app.querySelector('[data-f="project"]')!.append(
-    projectPicker(state.lookups, edited.project, (choice) => (edited.project = choice)).el,
-  );
-  app.querySelector('[data-f="tags"]')!.append(
-    tagPicker(state.lookups, edited.tags, (tags) => (edited.tags = tags)).el,
-  );
+  app
+    .querySelector('[data-f="project"]')!
+    .append(projectPicker(state.lookups, edited.project, (choice) => (edited.project = choice)).el);
+  app
+    .querySelector('[data-f="tags"]')!
+    .append(tagPicker(state.lookups, edited.tags, (tags) => (edited.tags = tags)).el);
   const textarea = app.querySelector<HTMLTextAreaElement>('[data-f="description"]')!;
   textarea.addEventListener('input', () => (edited.description = textarea.value));
   textarea.focus();
@@ -302,13 +311,19 @@ function renderEdit(entry: TrackerEntry): void {
   const timeValue = (name: string) =>
     app.querySelector<HTMLInputElement>(`[data-t="${name}"]`)?.value ?? null;
   const showDuration = () => {
-    const times = editedTimes(timeValue('date')!, timeValue('begin')!, isRunning ? null : timeValue('end'));
+    const times = editedTimes(
+      timeValue('date')!,
+      timeValue('begin')!,
+      isRunning ? null : timeValue('end'),
+    );
     const seconds = times.end
       ? (new Date(times.end).getTime() - new Date(times.begin).getTime()) / 1000
       : (Date.now() - new Date(times.begin).getTime()) / 1000;
     app.querySelector('[data-dur]')!.textContent = hms(seconds);
   };
-  app.querySelectorAll('[data-t]').forEach((input) => input.addEventListener('input', showDuration));
+  app
+    .querySelectorAll('[data-t]')
+    .forEach((input) => input.addEventListener('input', showDuration));
   if (isRunning) state.tick = setInterval(showDuration, 1000);
 
   app.querySelectorAll('[data-act="back"]').forEach((b) =>
@@ -318,7 +333,11 @@ function renderEdit(entry: TrackerEntry): void {
     }),
   );
   app.querySelector('[data-act="done"]')!.addEventListener('click', () => {
-    const times = editedTimes(timeValue('date')!, timeValue('begin')!, isRunning ? null : timeValue('end'));
+    const times = editedTimes(
+      timeValue('date')!,
+      timeValue('begin')!,
+      isRunning ? null : timeValue('end'),
+    );
     void change(() =>
       api('PATCH', `/timesheets/${entry.id}`, undefined, {
         ...times,

@@ -9,19 +9,18 @@ import type { Activity, ApiResult, Project, Timesheet } from '~/lib/api';
 import type { Lookups, Message, Resolved, Responses, TaskStart } from '~/lib/messages';
 import { findByMeta, matchTags, pickActivity } from '~/lib/resolve';
 import type { RecentTimesheet } from '~/lib/resolve';
-import {
-  DEFAULT_META_FIELD,
-  activeTimesheet,
-  kimaiMetaField,
-  listChoices,
-} from '~/lib/storage';
+import { DEFAULT_META_FIELD, activeTimesheet, kimaiMetaField, listChoices } from '~/lib/storage';
 import { localStamp, taskDescription } from '~/lib/tracker';
 
 const LOOKUPS_TTL_MS = 5 * 60_000;
 
 export default defineBackground(() => {
-  let lookupsCache: { at: number; data: Lookups; projects: Project[]; activities: Activity[] } | null =
-    null;
+  let lookupsCache: {
+    at: number;
+    data: Lookups;
+    projects: Project[];
+    activities: Activity[];
+  } | null = null;
 
   async function refreshActive(): Promise<void> {
     const result = await request<Timesheet[]>('GET', '/timesheets/active');
@@ -29,7 +28,8 @@ export default defineBackground(() => {
   }
 
   async function loadLookups(fresh = false) {
-    if (!fresh && lookupsCache && Date.now() - lookupsCache.at < LOOKUPS_TTL_MS) return lookupsCache;
+    if (!fresh && lookupsCache && Date.now() - lookupsCache.at < LOOKUPS_TTL_MS)
+      return lookupsCache;
     const [projects, activities, tags] = await Promise.all([
       request<Project[]>('GET', '/projects', { visible: 1 }),
       request<Activity[]>('GET', '/activities', { visible: 1 }),

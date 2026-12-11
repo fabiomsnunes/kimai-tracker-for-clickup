@@ -17,8 +17,9 @@ export const THEME = `
     font: 14px/1.4 Roboto, system-ui, -apple-system, 'Segoe UI', sans-serif;
     color: var(--kt-text);
   }
-  .kt *, :host * { box-sizing: border-box; }
-  .kt button, .kt input, .kt textarea { font: inherit; color: inherit; }
+  :where(.kt, :host) * { box-sizing: border-box; }
+  /* Zero specificity, so each component's own colour wins. */
+  :where(.kt, :host) :where(button, input, textarea) { font: inherit; color: inherit; }
   .kt-input {
     width: 100%; min-width: 0; padding: 9px 12px; border: 1px solid var(--kt-line); border-radius: 2px;
     background: var(--kt-card); outline: none;
@@ -46,10 +47,11 @@ export const THEME = `
   .kt-field .kt-placeholder { color: var(--kt-muted); }
   .kt-field .kt-caret { color: var(--kt-muted); font-size: 10px; }
   .kt-menu {
-    position: absolute; z-index: 20; top: calc(100% + 2px); left: 0; right: 0; max-height: 280px; display: flex;
+    position: absolute; z-index: 20; top: calc(100% + 2px); left: 0; min-width: 100%; width: max(100%, 330px); max-height: 300px; display: flex;
     flex-direction: column; background: var(--kt-card); border: 1px solid var(--kt-line); border-radius: 2px;
     box-shadow: 0 4px 14px rgba(0, 0, 0, .12);
   }
+  .kt-right .kt-menu { left: auto; right: 0; }
   .kt-menu .kt-search { margin: 8px; width: auto; padding: 7px 10px; }
   .kt-menu .kt-options { overflow-y: auto; padding-bottom: 6px; }
   .kt-group { padding: 8px 12px 4px; color: var(--kt-muted); font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: .04em; }
@@ -73,3 +75,16 @@ export const esc = (value: unknown): string =>
 
 /** Kimai's project colour, or a neutral one. */
 export const colorOf = (color: string | null | undefined): string => color || '#9e9e9e';
+
+const svg = (path: string) =>
+  `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+
+export const ICONS = {
+  external: svg(
+    '<path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>',
+  ),
+  settings: svg(
+    '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  ),
+  play: '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10.4-6.5a1 1 0 0 0 0-1.8L9.5 4.6A1 1 0 0 0 8 5.5z"/></svg>',
+};

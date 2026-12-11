@@ -50,7 +50,12 @@ export function send<M extends Message>(message: M): Promise<Responses[M['type']
 }
 
 /** An API call from a page; throws Kimai's message when it refuses. */
-export async function api<T>(method: Method, path: string, params?: Params, body?: unknown): Promise<T> {
+export async function api<T>(
+  method: Method,
+  path: string,
+  params?: Params,
+  body?: unknown,
+): Promise<T> {
   const result = await send({ type: 'Api', method, path, params, body });
   if (result.error !== undefined) throw new Error(result.error);
   return result.data as T;

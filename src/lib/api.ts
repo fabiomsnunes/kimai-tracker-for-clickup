@@ -63,7 +63,9 @@ export async function request<T>(
   if (!base || !token) return { error: 'Set the Kimai URL and API token in the settings' };
 
   const url = new URL(`${base}/api${path}`);
-  Object.entries(params ?? {}).forEach(([k, v]) => v !== undefined && url.searchParams.set(k, String(v)));
+  Object.entries(params ?? {}).forEach(
+    ([k, v]) => v !== undefined && url.searchParams.set(k, String(v)),
+  );
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
@@ -89,15 +91,22 @@ export async function request<T>(
   }
 }
 
+/** Every message in Kimai's nested form errors (`errors.children.end.errors`, `errors.errors`...). */
+function formErrors(node: unknown): string[] {
+  if (!node || typeof node !== 'object') return [];
+  return Object.entries(node).flatMap(([key, value]) =>
+    key === 'errors' && Array.isArray(value)
+      ? value.filter((v): v is string => typeof v === 'string')
+      : formErrors(value),
+  );
+}
+
 /** Kimai's own message for a refused change ("End date must not be earlier..."), else the status. */
 export function kimaiError(status: number, body: string): string {
   try {
-    const json = JSON.parse(body) as {
-      message?: string;
-      errors?: { children?: Record<string, { errors?: string[] }> };
-    };
-    const fieldErrors = Object.values(json.errors?.children ?? {}).flatMap((c) => c.errors ?? []);
-    if (fieldErrors.length) return fieldErrors.join(' ');
+    const json = JSON.parse(body) as { message?: string; errors?: unknown };
+    const messages = [...new Set(formErrors(json.errors))];
+    if (messages.length) return messages.join(' ');
     if (json.message) return json.message;
   } catch {
     // Not JSON: fall through to the status.
