@@ -96,3 +96,58 @@ export function matchTags(pageTags: string[], kimaiTags: string[]): string[] {
   const matched = pageTags.map((t) => byLower.get(t.toLowerCase())).filter((t): t is string => !!t);
   return [...new Set(matched)];
 }
+
+/** A ClickUp list linked to a Kimai project, or to one of its tasks (activities). */
+export interface ListLink {
+  listId: string;
+  projectId: number;
+  activityId: number | null;
+}
+
+/** The ClickUp list ID in a pasted list URL (`.../li/123`) or a bare ID; null when there is none. */
+export function listIdOf(input: string): string | null {
+  const trimmed = input.trim();
+  if (/^\d+$/.test(trimmed)) return trimmed;
+  return /\/li\/(\d+)/.exec(trimmed)?.[1] ?? null;
+}
+
+/** The entries of a meta field value (IDs or URLs separated by commas, spaces or new lines). */
+export function metaEntries(fields: MetaField[] | undefined, fieldName: string): string[] {
+  const value = fields?.find((f) => f.name === fieldName)?.value ?? '';
+  return value.split(/[\s,;]+/).filter(Boolean);
+}
+
+/** Every list the meta field links, from tasks first (they are the more precise link). */
+export function listLinks(
+  projects: Project[],
+  activities: Activity[],
+  fieldName: string,
+): ListLink[] {
+  const links: ListLink[] = [];
+  const seen = new Set<string>();
+  const add = (entry: string, projectId: number, activityId: number | null) => {
+    const listId = listIdOf(entry) ?? entry;
+    if (seen.has(listId)) return;
+    seen.add(listId);
+    links.push({ listId, projectId, activityId });
+  };
+  activities.forEach((a) => {
+    if (a.project !== null)
+      metaEntries(a.metaFields, fieldName).forEach((e) => add(e, a.project!, a.id));
+  });
+  projects.forEach((p) => metaEntries(p.metaFields, fieldName).forEach((e) => add(e, p.id, null)));
+  return links;
+}
+
+/** The meta field value with a list added or taken out, or null when it does not change. */
+export function editedMeta(
+  fields: MetaField[] | undefined,
+  fieldName: string,
+  listId: string,
+  add: boolean,
+): string | null {
+  const entries = metaEntries(fields, fieldName);
+  const kept = entries.filter((e) => (listIdOf(e) ?? e) !== listId);
+  if (add) kept.push(listId);
+  return kept.join(',') === entries.join(',') ? null : kept.join(',');
+}

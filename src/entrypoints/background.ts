@@ -7,7 +7,14 @@
 import { ALLOWED_PATHS, request } from '~/lib/api';
 import type { Activity, ApiResult, Project, Timesheet } from '~/lib/api';
 import type { Lookups, Message, Resolved, Responses, TaskStart } from '~/lib/messages';
-import { findByMeta, matchTags, pickActivity } from '~/lib/resolve';
+import {
+  editedMeta,
+  findByMeta,
+  listIdOf,
+  listLinks,
+  matchTags,
+  pickActivity,
+} from '~/lib/resolve';
 import type { RecentTimesheet } from '~/lib/resolve';
 import { DEFAULT_META_FIELD, activeTimesheet, kimaiMetaField, listChoices } from '~/lib/storage';
 import { localStamp, taskDescription } from '~/lib/tracker';
@@ -27,6 +34,8 @@ export default defineBackground(() => {
     if (result.data) await activeTimesheet.setValue(result.data[0] ?? null);
   }
 
+  const metaFieldName = async () => (await kimaiMetaField.getValue()).trim() || DEFAULT_META_FIELD;
+
   async function loadLookups(fresh = false) {
     if (!fresh && lookupsCache && Date.now() - lookupsCache.at < LOOKUPS_TTL_MS)
       return lookupsCache;
@@ -37,6 +46,7 @@ export default defineBackground(() => {
     ]);
     const error = projects.error ?? activities.error ?? tags.error;
     if (error !== undefined) throw new Error(error);
+    const field = await metaFieldName();
     lookupsCache = {
       at: Date.now(),
       projects: projects.data!,
@@ -50,6 +60,7 @@ export default defineBackground(() => {
         })),
         activities: activities.data!.map((a) => ({ id: a.id, name: a.name, project: a.project })),
         tags: tags.data!.map((t) => (typeof t === 'string' ? t : t.name)).sort(),
+        lists: listLinks(projects.data!, activities.data!, field),
       },
     };
     return lookupsCache;
@@ -65,31 +76,78 @@ export default defineBackground(() => {
     const remembered = listUrl
       ? (await listChoices.getValue()).find((c) => c.pattern === listUrl)
       : undefined;
-    if (remembered && lookups.projects.some((p) => p.id === remembered.settings.projectId)) {
+    // The task's own tags describe the work better; the list's are the fallback.
+    if (!tags.length && remembered?.settings.tags) {
+      tags = matchTags(remembered.settings.tags, lookups.data.tags);
+    }
+    // Kimai's link is shared by every browser, so it wins over a choice made only here.
+    const match = listUrl
+      ? findByMeta(lookups.projects, lookups.activities, await metaFieldName(), listUrl)
+      : null;
+    if (match) {
+      projectId = match.projectId;
+      activityId = match.activityId;
+      if (activityId === null) {
+        const recent = await request<RecentTimesheet[]>('GET', '/timesheets', {
+          size: 50,
+          orderBy: 'begin',
+          order: 'DESC',
+        });
+        const usable = lookups.activities.filter(
+          (a) => a.project === null || a.project === match.projectId,
+        );
+        activityId = pickActivity(usable, recent.data ?? [], match.projectId);
+      }
+    } else if (remembered && lookups.projects.some((p) => p.id === remembered.settings.projectId)) {
       projectId = remembered.settings.projectId;
       activityId = remembered.settings.activityId;
-      // The task's own tags describe the work better; the list's are the fallback.
-      if (!tags.length) tags = matchTags(remembered.settings.tags ?? [], lookups.data.tags);
-    } else if (listUrl) {
-      const field = (await kimaiMetaField.getValue()).trim() || DEFAULT_META_FIELD;
-      const match = findByMeta(lookups.projects, lookups.activities, field, listUrl);
-      if (match) {
-        projectId = match.projectId;
-        activityId = match.activityId;
-        if (activityId === null) {
-          const recent = await request<RecentTimesheet[]>('GET', '/timesheets', {
-            size: 50,
-            orderBy: 'begin',
-            order: 'DESC',
-          });
-          const usable = lookups.activities.filter(
-            (a) => a.project === null || a.project === match.projectId,
-          );
-          activityId = pickActivity(usable, recent.data ?? [], match.projectId);
-        }
-      }
     }
     return { projectId, activityId, tags, complete: projectId !== null && activityId !== null };
+  }
+
+  /**
+   * Link a ClickUp list to a project in Kimai's meta field, on the task when it is
+   * the project's own (a shared task like "Geral" links the project), and take it off
+   * wherever else it was. Without a project, only takes it off.
+   */
+  async function linkList(
+    listId: string,
+    target: { projectId: number; activityId: number | null } | null,
+  ): Promise<ApiResult<null>> {
+    const field = await metaFieldName();
+    const { projects, activities } = await loadLookups(true);
+    const activity = target?.activityId
+      ? activities.find((a) => a.id === target.activityId && a.project === target.projectId)
+      : undefined;
+    const writes: { path: string; value: string }[] = [];
+    for (const a of activities) {
+      const value = editedMeta(a.metaFields, field, listId, a === activity);
+      if (value !== null) writes.push({ path: `/activities/${a.id}/meta`, value });
+    }
+    for (const p of projects) {
+      const value = editedMeta(
+        p.metaFields,
+        field,
+        listId,
+        !activity && p.id === target?.projectId,
+      );
+      if (value !== null) writes.push({ path: `/projects/${p.id}/meta`, value });
+    }
+    // Add before removing, so a failed write never leaves the list unlinked.
+    writes.sort((x, y) => Number(y.value.includes(listId)) - Number(x.value.includes(listId)));
+    for (const write of writes) {
+      const result = await request('PATCH', write.path, undefined, {
+        name: field,
+        value: write.value,
+      });
+      if (result.error !== undefined) return { error: result.error };
+    }
+    // A choice made only in this browser would hide the link in Kimai.
+    const choices = await listChoices.getValue();
+    const others = choices.filter((c) => listIdOf(c.pattern) !== listId);
+    if (others.length !== choices.length) await listChoices.setValue(others);
+    await loadLookups(true);
+    return { data: null };
   }
 
   async function startTask(task: TaskStart): Promise<ApiResult<Timesheet>> {
@@ -102,7 +160,14 @@ export default defineBackground(() => {
     });
     if (result.data) {
       await activeTimesheet.setValue(result.data);
-      if (task.listUrl) {
+      const listId = task.listUrl ? listIdOf(task.listUrl) : null;
+      const linked =
+        task.linkList && listId
+          ? await linkList(listId, { projectId: task.projectId, activityId: task.activityId })
+          : null;
+      // Kept in this browser: the list's tags, and the project when Kimai refused the
+      // link (a user without the right to edit projects).
+      if (task.listUrl && linked && (linked.error !== undefined || task.listTags?.length)) {
         const choices = await listChoices.getValue();
         const previous = choices.find((c) => c.pattern === task.listUrl);
         const listTags = task.listTags ?? previous?.settings.tags;
@@ -146,6 +211,13 @@ export default defineBackground(() => {
           await refreshActive();
           return { data: null };
         }
+        case 'LinkList':
+          return await linkList(message.listId, {
+            projectId: message.projectId,
+            activityId: message.activityId,
+          });
+        case 'UnlinkList':
+          return await linkList(message.listId, null);
         case 'TestConnection': {
           const result = await request<{ version?: string }>('GET', '/ping');
           return result.error !== undefined ? result : { data: 'Connected' };

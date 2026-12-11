@@ -173,6 +173,7 @@ export default defineContentScript({
             ...picked,
             tags: pickedTags,
             listTags: pickedTags,
+            linkList: true,
           },
         });
         if (started.error !== undefined) {

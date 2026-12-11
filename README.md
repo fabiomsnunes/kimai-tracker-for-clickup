@@ -41,15 +41,21 @@ To update, replace the folder's contents with the new release and click reload o
 extension's card. Loading it from a different folder installs a second copy, without your
 settings.
 
-## Map lists to projects in Kimai (optional)
+## Link ClickUp lists to Kimai projects
 
-Without this, the extension remembers what you pick for each list. To set it ahead of the
-first task, add a meta field named `clickup_lists` to Kimai projects and activities (through
-a Kimai plugin or the Custom Fields plugin), make it visible in the API, and fill it with the
-ClickUp list IDs tracked there, comma separated. The list ID is the number after `/li/` in a
-list's URL. A list found on an activity starts on that activity; a list found on a project
-uses the task last used on it, or its only one. Another field name can be set in the
-extension's settings.
+Each ClickUp list starts its tasks on one Kimai project (or one of its tasks). The links are
+kept in Kimai, in a meta field named `clickup_lists` on projects and activities, so every
+browser and every teammate uses the same ones. The meta field has to exist in Kimai (through
+a Kimai plugin or the Custom Fields plugin) and be visible in the API.
+
+- **From a task:** the first Track in a list that is not linked asks for the project and
+  links the list. Alt+click changes it.
+- **From the settings:** the "ClickUp lists and Kimai projects" table shows every link. Paste
+  a list URL to add one, pick another project to move one, or unlink it.
+
+A list linked to a project starts on the task last used on it, or its only one; a list linked
+to a task starts on that task. If Kimai refuses the link (no right to edit projects), the
+choice is kept in this browser only and shown as such in the settings.
 
 ## Development
 

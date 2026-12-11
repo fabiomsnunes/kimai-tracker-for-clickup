@@ -3,12 +3,15 @@
  */
 
 import type { ApiResult, Method, Params, Timesheet } from './api';
+import type { ListLink } from './resolve';
 import type { TrackerActivity, TrackerProject } from './tracker';
 
 export interface Lookups {
   projects: TrackerProject[];
   activities: TrackerActivity[];
   tags: string[];
+  /** ClickUp lists linked in Kimai's meta field. */
+  lists: ListLink[];
 }
 
 /** What a task's list resolves to. `complete` means it can start without asking. */
@@ -28,6 +31,8 @@ export interface TaskStart {
   tags: string[];
   /** Picked in the dialog: saved as the list's tags for its next tasks. */
   listTags?: string[];
+  /** Picked in the dialog: link the list to this project in Kimai, for every browser. */
+  linkList?: boolean;
 }
 
 export type Message =
@@ -36,7 +41,9 @@ export type Message =
   | { type: 'ResolveTask'; listUrl: string | null; tags: string[] }
   | { type: 'StartTask'; task: TaskStart }
   | { type: 'StopActive' }
-  | { type: 'TestConnection' };
+  | { type: 'TestConnection' }
+  | { type: 'LinkList'; listId: string; projectId: number; activityId: number | null }
+  | { type: 'UnlinkList'; listId: string };
 
 export type Responses = {
   Api: ApiResult<unknown>;
@@ -45,6 +52,8 @@ export type Responses = {
   StartTask: ApiResult<Timesheet>;
   StopActive: ApiResult<null>;
   TestConnection: ApiResult<string>;
+  LinkList: ApiResult<null>;
+  UnlinkList: ApiResult<null>;
 };
 
 export function send<M extends Message>(message: M): Promise<Responses[M['type']]> {
