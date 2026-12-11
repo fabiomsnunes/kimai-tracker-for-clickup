@@ -105,7 +105,9 @@ async function request<T>(
       return { error: `API error ${response.status}: ${text}` };
     }
 
-    const data = (await response.json()) as T;
+    // DELETE answers 204 with no body.
+    const text = await response.text();
+    const data = (text ? JSON.parse(text) : null) as T;
     return { data };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unknown error';
@@ -193,4 +195,25 @@ export async function stopTimesheet(id: number): Promise<ApiResult<TimesheetEntr
 /** Restart a previous timer */
 export async function restartTimesheet(id: number): Promise<ApiResult<TimesheetEntry>> {
   return request<TimesheetEntry>('PATCH', `/timesheets/${id}/restart`, { copy: 'all' });
+}
+
+/** HTTP methods the tracker popup may use on the paths in {@link TRACKER_PATHS}. */
+export type TrackerMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+
+/**
+ * Paths the tracker popup may reach through {@link trackerRequest}: timesheets and the
+ * lookups to edit them. Nothing else, so a popup bug cannot touch users or settings.
+ */
+export const TRACKER_PATHS =
+  /^\/(timesheets(\/\d+(\/(stop|restart|duplicate))?)?|projects|activities|customers|tags)$/;
+
+/** A request from the tracker popup, limited to {@link TRACKER_PATHS}. */
+export async function trackerRequest<T>(
+  method: TrackerMethod,
+  path: string,
+  params?: Record<string, string | number | undefined>,
+  body?: unknown,
+): Promise<ApiResult<T>> {
+  if (!TRACKER_PATHS.test(path)) return { error: `Path not allowed: ${path}` };
+  return request<T>(method, path, params, body);
 }

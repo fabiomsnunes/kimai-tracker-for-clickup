@@ -1,9 +1,5 @@
 /**
- * Popup entry point — registers the popup component.
+ * Popup entry point: the tracker (running timer and the entries by day).
  */
 
-console.log('[kimai-bp:popup] Loading popup');
-
-import '~/components/kimai-popup';
-
-console.log('[kimai-bp:popup] Popup component registered');
+import '~/components/kimai-tracker';

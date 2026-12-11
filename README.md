@@ -23,6 +23,15 @@ Kimai.
   created in Kimai.
 - **Alt+click** always opens the dialog, to change what the list uses.
 
+## The toolbar popup
+
+The extension's icon opens a time tracker in the style of Clockify's: the running
+timer at the top, where description, project, task, tags and billable can be changed
+while it runs, then this week's and last week's entries by day. Each entry can be
+edited in place (description, project and task, tags, billable, start and end, date),
+continued, duplicated or deleted (click the bin twice). **Load previous week** goes
+further back.
+
 ## Install
 
 1. Download the zip from the [latest release](../../releases/latest) and unzip it
