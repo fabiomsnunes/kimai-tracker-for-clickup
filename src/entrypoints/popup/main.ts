@@ -332,12 +332,14 @@ function renderEdit(entry: TrackerEntry): void {
       renderList();
     }),
   );
+  // The boxes show minutes only: send the times only when one was changed, so the seconds stay.
+  const timeFields = () => ['date', 'begin', 'end'].map((field) => timeValue(field)).join();
+  const timesShown = timeFields();
   app.querySelector('[data-act="done"]')!.addEventListener('click', () => {
-    const times = editedTimes(
-      timeValue('date')!,
-      timeValue('begin')!,
-      isRunning ? null : timeValue('end'),
-    );
+    const times =
+      timeFields() === timesShown
+        ? {}
+        : editedTimes(timeValue('date')!, timeValue('begin')!, isRunning ? null : timeValue('end'));
     void change(() =>
       api('PATCH', `/timesheets/${entry.id}`, undefined, {
         ...times,
