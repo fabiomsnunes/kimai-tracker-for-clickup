@@ -28,6 +28,7 @@ vi.mock('@wxt-dev/storage', () => {
 
 import {
   kimaiBaseUrl,
+  kimaiMetaField,
   kimaiApiToken,
   cachedCustomers,
   cachedProjects,
@@ -53,6 +54,10 @@ describe('Storage definitions', () => {
   it('should define kimaiBaseUrl with empty string default', async () => {
     const value = await kimaiBaseUrl.getValue();
     expect(value).toBe('');
+  });
+
+  it('should default kimaiMetaField to clickup_lists', async () => {
+    expect(await kimaiMetaField.getValue()).toBe('clickup_lists');
   });
 
   it('should define kimaiApiToken with empty string default', async () => {

@@ -35,10 +35,13 @@ export const kimaiApiToken = storage.defineItem<string>('sync:kimaiApiToken', {
 
 /**
  * Name of a Kimai project/activity meta field that lists the context URLs or IDs
- * (a ClickUp list ID, for example) tracked there. Empty turns the lookup off.
+ * (a ClickUp list ID, for example) tracked there. Empty means the default name, so
+ * a Kimai that already has the field resolves lists without touching the options
+ * (an empty value saved by an older version included).
  */
+export const DEFAULT_KIMAI_META_FIELD = 'clickup_lists';
 export const kimaiMetaField = storage.defineItem<string>('sync:kimaiMetaField', {
-  defaultValue: '',
+  defaultValue: DEFAULT_KIMAI_META_FIELD,
 });
 
 /** Start the timer on the first click when customer/project/activity are already known. */
