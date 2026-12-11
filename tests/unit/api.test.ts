@@ -1,4 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// api.ts reads the URL and token from extension storage, which tests do not have.
+vi.mock('@wxt-dev/storage', () => ({
+  storage: {
+    defineItem: <T>(_key: string, options: { defaultValue: T }) => ({
+      getValue: async () => options.defaultValue,
+      setValue: async () => undefined,
+      watch: () => () => undefined,
+    }),
+  },
+}));
 
 import { ALLOWED_PATHS, kimaiError } from '~/lib/api';
 
