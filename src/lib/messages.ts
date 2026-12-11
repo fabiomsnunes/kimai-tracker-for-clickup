@@ -70,7 +70,8 @@ export type MessageType =
   | 'ExportSettings'
   | 'ImportSettings'
   | 'GetPinState'
-  | 'DismissPinBanner';
+  | 'DismissPinBanner'
+  | 'TrackerRequest';
 
 // ---------------------------------------------------------------------------
 // Request messages (sent from content/popup to background)
@@ -349,6 +350,15 @@ export interface DismissPinBannerMessage {
   type: 'DismissPinBanner';
 }
 
+/** A Kimai API call from the tracker popup (timesheets and their lookups only). */
+export interface TrackerRequestMessage {
+  type: 'TrackerRequest';
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  path: string;
+  params?: Record<string, string | number | undefined>;
+  body?: unknown;
+}
+
 // ---------------------------------------------------------------------------
 // Union of all request messages
 // ---------------------------------------------------------------------------
@@ -398,7 +408,8 @@ export type BackgroundMessage =
   | ExportSettingsMessage
   | ImportSettingsMessage
   | GetPinStateMessage
-  | DismissPinBannerMessage;
+  | DismissPinBannerMessage
+  | TrackerRequestMessage;
 
 // ---------------------------------------------------------------------------
 // Response types (returned from background to caller)
@@ -450,6 +461,7 @@ export type MessageResponseMap = {
   ImportSettings: ApiResult<{ imported: boolean }>;
   GetPinState: ApiResult<{ isPinned: boolean | null; bannerDismissed: boolean }>;
   DismissPinBanner: ApiResult<{ dismissed: boolean }>;
+  TrackerRequest: ApiResult<unknown>;
 };
 
 // ---------------------------------------------------------------------------

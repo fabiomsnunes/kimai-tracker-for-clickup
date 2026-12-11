@@ -182,6 +182,25 @@ export default defineBackground(() => {
     return result;
   }
 
+  /**
+   * The tracker popup's API calls. A change to a timesheet can start or stop the
+   * running timer (stop, restart, delete), so the active timer is read again after it.
+   */
+  async function handleTrackerRequest(
+    message: Extract<BackgroundMessage, { type: 'TrackerRequest' }>,
+  ) {
+    const result = await api.trackerRequest(
+      message.method,
+      message.path,
+      message.params,
+      message.body,
+    );
+    if (message.method !== 'GET' && message.path.startsWith('/timesheets')) {
+      await handleGetActiveTimesheets();
+    }
+    return result;
+  }
+
   async function handleGetRecentTimesheets(
     message: Extract<BackgroundMessage, { type: 'GetRecentTimesheets' }>,
   ) {
@@ -862,6 +881,7 @@ export default defineBackground(() => {
     LookupUrlPattern: handleLookupUrlPattern,
     StartTrackItem: handleStartTrackItem,
     ResolveTrackSettings: handleResolveTrackSettings,
+    TrackerRequest: handleTrackerRequest,
     GetUrlPatterns: handleGetUrlPatterns,
     DeleteUrlPattern: handleDeleteUrlPattern,
     CopyUrlPatternUp: handleCopyUrlPatternUp,

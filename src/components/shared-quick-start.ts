@@ -1,6 +1,6 @@
 /**
  * Shared logic for the "Quick Start" sections (Templates + Recent Trackings)
- * used by both kimai-popup and kimai-widget.
+ * used by kimai-widget.
  *
  * Provides:
  * - Shared CSS styles for quick-start UI
