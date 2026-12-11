@@ -15,7 +15,6 @@ export interface TrackerEntry {
   duration: number | null;
   description: string | null;
   tags: string[];
-  billable: boolean;
   activity: { id: number; name: string; project: number | null };
   project: {
     id: number;
@@ -31,7 +30,7 @@ export interface TrackerProject {
   id: number;
   name: string;
   customerName: string;
-  billable: boolean;
+  color: string | null;
 }
 
 /** An activity: a task of one project, or global (`project` null). */
@@ -143,6 +142,9 @@ export function generalActivity(activities: TrackerActivity[]): TrackerActivity 
   const globals = activities.filter((a) => a.project === null);
   return globals.find((a) => a.name === GENERAL_ACTIVITY) ?? globals[0] ?? null;
 }
+
+/** The description a ClickUp task is tracked under: the same as the browser tab's title. */
+export const taskDescription = (title: string, taskId: string): string => `${title} | #${taskId}`;
 
 /** "a, b ,,c" as Kimai's "a,b,c". */
 export const tagString = (value: string): string =>

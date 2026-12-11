@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { contextKeys, findByMeta, matchTags, metaHolds, pickActivity } from '~/lib/resolve';
-import type { Activity, Project } from '~/lib/api/types';
+import type { Activity, Project } from '~/lib/api';
 import type { RecentTimesheet } from '~/lib/resolve';
 
 const LIST = 'https://app.clickup.com/9000001/v/li/12345678';
@@ -11,9 +11,6 @@ const project = (
   id,
   name: `P${id}`,
   customer: 1,
-  comment: null,
-  visible: true,
-  globalActivities: true,
   color: null,
   metaFields: meta === undefined ? [] : [{ name: 'clickup_lists', value: meta }],
 });
@@ -21,8 +18,6 @@ const activity = (id: number, projectId: number | null, meta?: string) => ({
   id,
   name: `A${id}`,
   project: projectId,
-  comment: null,
-  visible: true,
   color: null,
   metaFields: meta === undefined ? [] : [{ name: 'clickup_lists', value: meta }],
 });
@@ -31,14 +26,10 @@ const entry = (projectId: number, activityId: number): RecentTimesheet => ({
   id: 1,
   begin: '',
   end: null,
-  duration: null,
   description: null,
   project: { id: projectId },
   activity: { id: activityId },
   tags: [],
-  user: 1,
-  exported: false,
-  billable: true,
 });
 
 describe('contextKeys', () => {

@@ -5,13 +5,13 @@
  * Pure functions: the background passes in what it fetched from Kimai.
  */
 
-import type { Activity, MetaField, Project, TimesheetEntry } from '~/lib/api/types';
+import type { Activity, MetaField, Project, Timesheet } from './api';
 
 /**
  * A timesheet from `/api/timesheets/recent`, which Kimai returns in its expanded
  * form: project and activity are objects there, not IDs.
  */
-export type RecentTimesheet = Omit<TimesheetEntry, 'project' | 'activity'> & {
+export type RecentTimesheet = Omit<Timesheet, 'project' | 'activity'> & {
   project: number | { id: number };
   activity: number | { id: number };
 };
