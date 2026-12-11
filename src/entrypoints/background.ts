@@ -18,6 +18,7 @@ import {
   descriptionTemplate,
   installedProfiles,
   kimaiBaseUrl,
+  DEFAULT_KIMAI_META_FIELD,
   kimaiMetaField,
   lastUsedTags,
   oneClickStart,
@@ -426,8 +427,7 @@ export default defineBackground(() => {
     const remembered = (await urlPatterns.getValue()).find((e) => e.pattern === contextUrl);
     if (remembered) return remembered.settings;
 
-    const field = (await kimaiMetaField.getValue()).trim();
-    if (!field) return null;
+    const field = (await kimaiMetaField.getValue()).trim() || DEFAULT_KIMAI_META_FIELD;
     const [projectsResult, activitiesResult] = await Promise.all([
       api.getProjects({ visible: '1' }),
       api.getActivities({ visible: '1' }),
@@ -471,14 +471,15 @@ export default defineBackground(() => {
     message: Extract<BackgroundMessage, { type: 'ResolveTrackSettings' }>,
   ) {
     try {
-      const settings = message.contextUrl
+      let settings = message.contextUrl
         ? await resolveContextSettings(message.contextUrl)
         : (findMatchingPattern(message.pageUrl, await urlPatterns.getValue())?.settings ?? null);
 
-      // The item's own tags describe this piece of work better than the ones remembered for its list.
-      if (settings && message.tags && message.tags.length > 0) {
+      // The item's own tags describe this piece of work better than the ones remembered for its
+      // list, and they still fill the dialog when the list is not known yet.
+      if (message.tags && message.tags.length > 0) {
         const pageTags = matchTags(message.tags, (await api.getTagNames()).data ?? []);
-        if (pageTags.length > 0) settings.tags = pageTags;
+        if (pageTags.length > 0) settings = { ...settings, tags: pageTags };
       }
 
       const complete = !!(settings?.customerId && settings.projectId && settings.activityId);

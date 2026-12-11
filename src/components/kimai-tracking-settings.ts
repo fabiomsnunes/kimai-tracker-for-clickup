@@ -171,8 +171,8 @@ export class KimaiTrackingSettings extends HTMLElement {
     fieldDesc.textContent =
       'Optional: the name of a Kimai project/activity meta field (set visible) that lists ' +
       'the ClickUp list IDs tracked there, comma separated. Tasks in a list found there ' +
-      'start on that project and activity without asking. Leave empty to only remember ' +
-      'what you pick for each list.';
+      'start on that project and activity without asking. Leave empty to use ' +
+      'clickup_lists.';
     this._shadow.appendChild(fieldDesc);
 
     const row = document.createElement('div');

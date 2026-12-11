@@ -39,13 +39,15 @@ the extension's card.
 ## Map lists in Kimai (optional)
 
 Without this, the extension remembers what you pick for each list in the browser.
+The task's tags that exist in Kimai are filled in either way.
 To set it once for everyone, or ahead of the first task:
 
 1. Add a meta field to Kimai projects and activities (through a Kimai plugin, or the
    Custom Fields plugin), make it visible in the API, and fill it with the ClickUp
    list IDs tracked there, comma separated. The list ID is the number after `/li/`
    in a list's URL.
-2. In the extension's options, under **Tracking**, enter the field's name.
+2. Name the field `clickup_lists` and there is nothing else to set. Another name goes in
+   the extension's options, under **Tracking**.
 
 A list found on an activity starts on that activity and its project. A list found on
 a project uses the activity last used on that project, or the only one it has;
@@ -57,7 +59,7 @@ browser for a list wins over the meta field.
 | Option | What it does |
 | --- | --- |
 | Start with one click | When customer, project and activity are known, Track starts the timer without the dialog. On by default |
-| Kimai meta field | The project/activity field that lists ClickUp list IDs (see above) |
+| Kimai meta field | The project/activity field that lists ClickUp list IDs (see above). Empty means `clickup_lists` |
 | Description Template | The timesheet description. Use `{{ issueTitle }} \| #{{ issueId }}` for ClickUp's own format |
 | Settings Backup | Export and import every setting except the API token |
 
