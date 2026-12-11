@@ -44,4 +44,8 @@ describe('isTaskRunning', () => {
     expect(isTaskRunning('Something else | #999', '123abc')).toBe(false);
     expect(isTaskRunning(null, '123abc')).toBe(false);
   });
+  it('recognises timers started by the first version, and not a longer ID', () => {
+    expect(isTaskRunning('123abc Fix the checkout', '123abc')).toBe(true);
+    expect(isTaskRunning('Fix | #123abcd', '123abc')).toBe(false);
+  });
 });

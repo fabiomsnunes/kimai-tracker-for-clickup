@@ -30,6 +30,8 @@ function dropdown(wrapper: HTMLElement, buildMenu: (menu: HTMLElement) => void) 
     menu = null;
   };
   const onOutside = (ev: Event) => {
+    // A re-rendered popup or a closed dialog drops the picker: stop listening then.
+    if (!wrapper.isConnected) return document.removeEventListener('mousedown', onOutside, true);
     if (menu && !ev.composedPath().includes(wrapper)) close();
   };
   document.addEventListener('mousedown', onOutside, true);

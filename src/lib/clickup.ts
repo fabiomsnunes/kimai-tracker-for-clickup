@@ -37,6 +37,12 @@ export function readTask(doc: Document): ClickUpTask | null {
   };
 }
 
-/** Whether the running timer is this task's (its description ends in "#<id>"). */
+/**
+ * Whether the running timer is this task's: its ID appears in the description as a
+ * whole word ("Fix login | #86abc123", or "86abc123 Fix login" from the first version).
+ */
 export const isTaskRunning = (description: string | null | undefined, taskId: string): boolean =>
-  !!description && description.includes(`#${taskId}`);
+  !!description &&
+  new RegExp(`(^|[^A-Za-z0-9])${taskId.replace(/[^A-Za-z0-9]/g, '\\$&')}($|[^A-Za-z0-9])`).test(
+    description,
+  );

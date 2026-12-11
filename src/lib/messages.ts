@@ -26,6 +26,8 @@ export interface TaskStart {
   projectId: number;
   activityId: number;
   tags: string[];
+  /** Picked in the dialog: saved as the list's tags for its next tasks. */
+  listTags?: string[];
 }
 
 export type Message =

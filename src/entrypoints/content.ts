@@ -161,6 +161,7 @@ export default defineContentScript({
             listUrl: task.listUrl,
             ...picked,
             tags: pickedTags,
+            listTags: pickedTags,
           },
         });
         if (started.error !== undefined) {

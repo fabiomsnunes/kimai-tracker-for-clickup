@@ -58,7 +58,7 @@ export default defineBackground(() => {
   /** Project and task for a ClickUp list: what was picked for it before, else the Kimai meta field. */
   async function resolveTask(listUrl: string | null, pageTags: string[]): Promise<Resolved> {
     const lookups = await loadLookups();
-    const tags = matchTags(pageTags, lookups.data.tags);
+    let tags = matchTags(pageTags, lookups.data.tags);
     let projectId: number | null = null;
     let activityId: number | null = null;
 
@@ -68,6 +68,8 @@ export default defineBackground(() => {
     if (remembered && lookups.projects.some((p) => p.id === remembered.settings.projectId)) {
       projectId = remembered.settings.projectId;
       activityId = remembered.settings.activityId;
+      // The task's own tags describe the work better; the list's are the fallback.
+      if (!tags.length) tags = matchTags(remembered.settings.tags ?? [], lookups.data.tags);
     } else if (listUrl) {
       const field = (await kimaiMetaField.getValue()).trim() || DEFAULT_META_FIELD;
       const match = findByMeta(lookups.projects, lookups.activities, field, listUrl);
@@ -101,12 +103,18 @@ export default defineBackground(() => {
     if (result.data) {
       await activeTimesheet.setValue(result.data);
       if (task.listUrl) {
-        const others = (await listChoices.getValue()).filter((c) => c.pattern !== task.listUrl);
+        const choices = await listChoices.getValue();
+        const previous = choices.find((c) => c.pattern === task.listUrl);
+        const listTags = task.listTags ?? previous?.settings.tags;
         await listChoices.setValue([
-          ...others,
+          ...choices.filter((c) => c !== previous),
           {
             pattern: task.listUrl,
-            settings: { projectId: task.projectId, activityId: task.activityId },
+            settings: {
+              projectId: task.projectId,
+              activityId: task.activityId,
+              ...(listTags ? { tags: listTags } : {}),
+            },
           },
         ]);
       }
@@ -118,7 +126,10 @@ export default defineBackground(() => {
     try {
       switch (message.type) {
         case 'Api': {
-          if (!ALLOWED_PATHS.test(message.path)) return { error: `Not allowed: ${message.path}` };
+          const writesLookup = message.method !== 'GET' && !message.path.startsWith('/timesheets');
+          if (!ALLOWED_PATHS.test(message.path) || writesLookup) {
+            return { error: `Not allowed: ${message.method} ${message.path}` };
+          }
           const result = await request(message.method, message.path, message.params, message.body);
           if (message.method !== 'GET') await refreshActive();
           return result;
