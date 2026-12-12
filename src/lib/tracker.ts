@@ -1,5 +1,5 @@
 /**
- * Pure helpers for the tracker popup: Clockify-style list of entries by day,
+ * Pure helpers for the tracker popup: the list of entries by day,
  * labels and the date/time maths of editing an entry.
  *
  * Kimai reads and writes local times in the user's timezone as
@@ -15,7 +15,6 @@ export interface TrackerEntry {
   duration: number | null;
   description: string | null;
   tags: string[];
-  billable: boolean;
   activity: { id: number; name: string; project: number | null };
   project: {
     id: number;
@@ -31,7 +30,7 @@ export interface TrackerProject {
   id: number;
   name: string;
   customerName: string;
-  billable: boolean;
+  color: string | null;
 }
 
 /** An activity: a task of one project, or global (`project` null). */
@@ -63,7 +62,7 @@ export const hm = (d: Date): string => `${pad(d.getHours())}:${pad(d.getMinutes(
 /** What Kimai expects for begin and end: local time without an offset. */
 export const localStamp = (d: Date): string => `${ymd(d)}T${hm(d)}:${pad(d.getSeconds())}`;
 
-/** Seconds as `H:MM:SS`, as Clockify shows durations. */
+/** Seconds as `H:MM:SS`. */
 export function hms(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
   return `${Math.floor(s / 3600)}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
@@ -143,6 +142,9 @@ export function generalActivity(activities: TrackerActivity[]): TrackerActivity 
   const globals = activities.filter((a) => a.project === null);
   return globals.find((a) => a.name === GENERAL_ACTIVITY) ?? globals[0] ?? null;
 }
+
+/** The description a ClickUp task is tracked under: the same as the browser tab's title. */
+export const taskDescription = (title: string, taskId: string): string => `${title} | #${taskId}`;
 
 /** "a, b ,,c" as Kimai's "a,b,c". */
 export const tagString = (value: string): string =>

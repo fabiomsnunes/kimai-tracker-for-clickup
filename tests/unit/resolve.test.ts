@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { contextKeys, findByMeta, matchTags, metaHolds, pickActivity } from '~/lib/resolve';
-import type { Activity, Project } from '~/lib/api/types';
+import {
+  contextKeys,
+  editedMeta,
+  findByMeta,
+  listIdOf,
+  listLinks,
+  matchTags,
+  metaHolds,
+  pickActivity,
+} from '~/lib/resolve';
+import type { Activity, Project } from '~/lib/api';
 import type { RecentTimesheet } from '~/lib/resolve';
 
 const LIST = 'https://app.clickup.com/9000001/v/li/12345678';
@@ -11,9 +20,6 @@ const project = (
   id,
   name: `P${id}`,
   customer: 1,
-  comment: null,
-  visible: true,
-  globalActivities: true,
   color: null,
   metaFields: meta === undefined ? [] : [{ name: 'clickup_lists', value: meta }],
 });
@@ -21,8 +27,6 @@ const activity = (id: number, projectId: number | null, meta?: string) => ({
   id,
   name: `A${id}`,
   project: projectId,
-  comment: null,
-  visible: true,
   color: null,
   metaFields: meta === undefined ? [] : [{ name: 'clickup_lists', value: meta }],
 });
@@ -31,14 +35,10 @@ const entry = (projectId: number, activityId: number): RecentTimesheet => ({
   id: 1,
   begin: '',
   end: null,
-  duration: null,
   description: null,
   project: { id: projectId },
   activity: { id: activityId },
   tags: [],
-  user: 1,
-  exported: false,
-  billable: true,
 });
 
 describe('contextKeys', () => {
@@ -105,5 +105,46 @@ describe('matchTags', () => {
       'bug',
       'internal',
     ]);
+  });
+});
+
+describe('list links', () => {
+  const meta = (value: string) => [{ name: 'clickup_lists', value }];
+  const projects = [
+    {
+      id: 1,
+      name: 'Plano mensal',
+      customer: 1,
+      metaFields: meta('111, https://app.clickup.com/9/v/li/222'),
+    },
+    { id: 2, name: 'Tasks', customer: 2, metaFields: meta('333') },
+  ] as Project[];
+  const activities = [
+    { id: 10, name: 'Reqwest', project: 1, metaFields: meta('444,333') },
+    { id: 11, name: 'Geral', project: null, metaFields: meta('555') },
+  ] as Activity[];
+
+  it('reads list IDs from URLs and bare IDs', () => {
+    expect(listIdOf('https://app.clickup.com/2450702/v/li/6201045')).toBe('6201045');
+    expect(listIdOf(' 6201045 ')).toBe('6201045');
+    expect(listIdOf('https://app.clickup.com/t/86abc')).toBeNull();
+  });
+
+  it('lists every link once, a task link before its project, never a shared task', () => {
+    expect(listLinks(projects, activities, 'clickup_lists')).toEqual([
+      { listId: '444', projectId: 1, activityId: 10 },
+      { listId: '333', projectId: 1, activityId: 10 },
+      { listId: '111', projectId: 1, activityId: null },
+      { listId: '222', projectId: 1, activityId: null },
+    ]);
+  });
+
+  it('adds and removes a list, and says when nothing changes', () => {
+    expect(editedMeta(meta('111,222'), 'clickup_lists', '333', true)).toBe('111,222,333');
+    expect(
+      editedMeta(meta('111, https://app.clickup.com/9/v/li/222'), 'clickup_lists', '222', false),
+    ).toBe('111');
+    expect(editedMeta(meta('111'), 'clickup_lists', '222', false)).toBeNull();
+    expect(editedMeta(undefined, 'clickup_lists', '9', true)).toBe('9');
   });
 });

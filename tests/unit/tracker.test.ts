@@ -10,6 +10,7 @@ import {
   localStamp,
   projectLabels,
   tagString,
+  taskDescription,
   tasksOf,
 } from '~/lib/tracker';
 import type { TrackerActivity, TrackerEntry } from '~/lib/tracker';
@@ -26,7 +27,6 @@ const entry = (
   duration,
   description: `entry ${id}`,
   tags: [],
-  billable: true,
   activity: { id: 1, name: 'Geral', project: null },
   project: { id: 1, name: 'Plano mensal', color: null, customer: { id: 1, name: '2iBi' } },
 });
@@ -84,9 +84,9 @@ describe('dayTitle', () => {
 describe('projectLabels', () => {
   it('adds the ID only where two projects read the same', () => {
     const labels = projectLabels([
-      { id: 1, name: 'Plano mensal', customerName: '2iBi', billable: true },
-      { id: 2, name: 'Plano mensal', customerName: '2iBi', billable: true },
-      { id: 3, name: 'Tasks', customerName: 'WPlus', billable: false },
+      { id: 1, name: 'Plano mensal', customerName: '2iBi', color: null },
+      { id: 2, name: 'Plano mensal', customerName: '2iBi', color: null },
+      { id: 3, name: 'Tasks', customerName: 'WPlus', color: null },
     ]);
     expect(labels.get(1)).toBe('Plano mensal - 2iBi (#1)');
     expect(labels.get(3)).toBe('Tasks - WPlus');
@@ -127,5 +127,11 @@ describe('editedTimes', () => {
   });
   it('sends no end for a running entry', () => {
     expect(editedTimes('2026-12-11', '09:00', null)).toEqual({ begin: '2026-12-11T09:00:00' });
+  });
+});
+
+describe('taskDescription', () => {
+  it('matches the ClickUp tab title', () => {
+    expect(taskDescription('Fix the checkout', '86c1abcd')).toBe('Fix the checkout | #86c1abcd');
   });
 });
