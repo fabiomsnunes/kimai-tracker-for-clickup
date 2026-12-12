@@ -142,9 +142,12 @@ export default defineBackground(() => {
       });
       if (result.error !== undefined) return { error: result.error };
     }
-    // A choice made only in this browser would hide the link in Kimai.
+    // Kimai's link wins over a choice kept in this browser, which stays only for its
+    // tags; unlinking forgets the list here too.
     const choices = await listChoices.getValue();
-    const others = choices.filter((c) => listIdOf(c.pattern) !== listId);
+    const others = choices.filter(
+      (c) => listIdOf(c.pattern) !== listId || (target !== null && !!c.settings.tags?.length),
+    );
     if (others.length !== choices.length) await listChoices.setValue(others);
     await loadLookups(true);
     return { data: null };
@@ -161,6 +164,7 @@ export default defineBackground(() => {
     if (result.data) {
       await activeTimesheet.setValue(result.data);
       const listId = task.listUrl ? listIdOf(task.listUrl) : null;
+      const previous = (await listChoices.getValue()).find((c) => c.pattern === task.listUrl);
       const linked =
         task.linkList && listId
           ? await linkList(listId, { projectId: task.projectId, activityId: task.activityId })
@@ -169,10 +173,9 @@ export default defineBackground(() => {
       // link (a user without the right to edit projects).
       if (task.listUrl && linked && (linked.error !== undefined || task.listTags?.length)) {
         const choices = await listChoices.getValue();
-        const previous = choices.find((c) => c.pattern === task.listUrl);
         const listTags = task.listTags ?? previous?.settings.tags;
         await listChoices.setValue([
-          ...choices.filter((c) => c !== previous),
+          ...choices.filter((c) => c.pattern !== task.listUrl),
           {
             pattern: task.listUrl,
             settings: {
